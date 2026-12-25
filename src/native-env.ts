@@ -1,4 +1,4 @@
-// JavaScriptCore 只有语言本身，没有浏览器那些全局函数；补上 Effect 和信号要用的几个。
+// JavaScriptCore is only the language, without the globals a browser has; this adds the few that Effect and signals need.
 const g = globalThis as any
 const native = g.__native
 g.setTimeout ??= (f: () => void, ms = 0) => native.setTimer(f, ms)

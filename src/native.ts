@@ -1,5 +1,5 @@
-// 原生端的 Host：把几个操作转给 Swift（见 native/）。节点就是 NSView / UIView 本身，
-// 由 JavaScriptCore 包成不透明对象，生命周期跟着 JS 的引用走。
+// Host for native: forwards the operations to Swift (see native/). A node is the NSView / UIView itself,
+// wrapped by JavaScriptCore as an opaque object that lives as long as JS refers to it.
 
 import "./native-env"
 import { Effect, Layer } from "effect"
@@ -21,14 +21,14 @@ interface Bridge {
   save(key: string, value: string | null): void
   loadSecret(key: string): string | null
   saveSecret(key: string, value: string | null): void
-  /** done(0, 原因) 是没得到回答；bytes 这时是 1 就是等太久了 */
+  /** done(0, reason) means no answer came; bytes is then 1 if it took too long */
   http(method: string, url: string, headers: object, body: string | null, timeout: number, done: (status: number, body: string, headers: Record<string, string>, bytes: number) => void): number
   cancelHttp(id: number): void
-  /** work 和回答都是 JSON；没做成是 done(null, 原因) */
+  /** work and the answer are JSON; failure is done(null, reason) */
   database(name: string, work: string, done: (rows: string | null, why: string) => void): void
   databaseDrop(name: string, done: () => void): void
   databaseSize(name: string, done: (bytes: number) => void): void
-  /** 没得到回答是 done(0, 0, 原因) */
+  /** No answer is done(0, 0, reason) */
   fileFetch(urls: ReadonlyArray<string>, headers: object, to: string, done: (status: number, bytes: number, type: string) => void): number
   cancelFetch(id: number): void
   fileMove(from: string, to: string, done: () => void): void
@@ -37,7 +37,7 @@ interface Bridge {
   fileUrl(path: string): string
   networkListen(heard: ((on: boolean, via: string) => void) | null): void
   about(): { readonly device: string; readonly version: string; readonly build: string; readonly system: string }
-  /** 用户的语言，和这种语言的译文（JSON） */
+  /** The user's language, and the translations for it (JSON) */
   words(): readonly [language: string, words: string]
   copy(text: string): void
   openUrl(url: string): void
@@ -46,13 +46,13 @@ interface Bridge {
   notify(title: string, subtitle: string, image: string): void
   picturesSize(done: (bytes: number) => void): void
   picturesClear(done: () => void): void
-  /** 回答是 JSON；没做成是 done(null, 原因) */
+  /** The answer is JSON; failure is done(null, reason) */
   shopProducts(ids: ReadonlyArray<string>, done: (products: string | null, why: string) => void): void
   shopBuy(id: string, done: (what: Purchase | null, why: string) => void): void
   shopBought(done: (ids: ReadonlyArray<string>) => void): void
   shopListen(heard: (id: string) => void): void
   shopReview(): void
-  /** App 要退出了；收拾完调用 done */
+  /** The app is about to quit; call done when everything is wrapped up */
   onQuit(react: (done: () => void) => void): void
 }
 export const bridge = (globalThis as unknown as { __native: Bridge }).__native
@@ -64,10 +64,10 @@ export const nativeOps: HostOps = {
   remove: (node) => bridge.remove(node),
 }
 export const NativeHost = Layer.succeed(Host, nativeOps)
-/** macOS：跨端控件加上 Mac 专属控件 */
+/** macOS: the cross-platform controls plus the Mac-only ones */
 export const MacHost = Layer.mergeAll(NativeHost, Layer.succeed(Mac, nativeOps))
 const wait = <A>(start: (done: (value: A) => void) => void) => Effect.callback<A>((resume) => start((value) => resume(Effect.succeed(value))))
-/** 网络、存盘、钥匙串、数据库、文件，和系统的几件小事 */
+/** Network, storage, keychain, database, files, and a few small things the system does */
 export const NativeSystem = Layer.mergeAll(
   Layer.succeed(Storage, { load: (key) => bridge.load(key), save: (key, value) => bridge.save(key, value) }),
   Layer.succeed(Secrets, { load: (key) => bridge.loadSecret(key), save: (key, value) => bridge.saveSecret(key, value) }),

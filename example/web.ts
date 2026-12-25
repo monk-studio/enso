@@ -4,7 +4,7 @@ import { mount } from "@monk-studio/enso"
 import { App, Storage } from "./app"
 
 const WebStorage = Layer.succeed(Storage, {
-  platform: "网页",
+  platform: "Web",
   load: Effect.sync(() => localStorage.getItem("tasks")),
   save: (data) => Effect.sync(() => localStorage.setItem("tasks", data)),
 })

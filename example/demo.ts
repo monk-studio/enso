@@ -2,18 +2,18 @@ import { Context, Effect, Layer, Stream } from "effect"
 import { DomHost, h } from "@monk-studio/enso/dom"
 import { changes, computed, each, mount, signal, state, when } from "@monk-studio/enso"
 
-// 1. 信号与派生值
+// 1. Signals and derived values
 const Counter = Effect.gen(function* () {
   const count = signal(0)
   const double = computed(() => count() * 2)
   return yield* h("section", {},
-    h("h2", {}, "计数器"),
+    h("h2", {}, "Counter"),
     h("p", { class: "big" }, count, " × 2 = ", double),
     h("button", { onClick: () => count.update((n) => n + 1) }, "+1"),
   )
 })
 
-// 2. 生命周期：卸载时 Stream 自动停止，不用写清理函数
+// 2. Lifecycle: the Stream stops by itself on unmount, with no cleanup to write
 const Clock = Effect.gen(function* () {
   const now = () => new Date().toLocaleTimeString()
   const time = yield* state(Stream.map(Stream.tick("1 second"), now), now())
@@ -24,13 +24,13 @@ const Clock = Effect.gen(function* () {
 const ClockPanel = Effect.gen(function* () {
   const open = signal(true)
   return yield* h("section", {},
-    h("h2", {}, "时钟"),
-    when(open, () => Clock, () => h("p", { class: "big muted" }, "已卸载")),
-    h("button", { onClick: () => open.update((o) => !o) }, () => (open() ? "卸载" : "挂载")),
+    h("h2", {}, "Clock"),
+    when(open, () => Clock, () => h("p", { class: "big muted" }, "Unmounted")),
+    h("button", { onClick: () => open.update((o) => !o) }, () => (open() ? "Unmount" : "Mount")),
   )
 })
 
-// 3. 异步：依赖写在类型里；新输入自动取消旧请求，没有竞态
+// 3. Async: dependencies are in the types; new input cancels the old request, so there are no races
 class Library extends Context.Service<Library, {
   readonly search: (query: string) => Effect.Effect<ReadonlyArray<string>>
 }>()("Library") {}
@@ -46,9 +46,9 @@ const Search = Effect.gen(function* () {
     [],
   )
   return yield* h("section", {},
-    h("h2", {}, "搜索"),
+    h("h2", {}, "Search"),
     h("input", {
-      placeholder: "试试 s",
+      placeholder: "Try s",
       value: query,
       onInput: (e) => query.set((e.target as HTMLInputElement).value),
     }),
@@ -60,7 +60,7 @@ const App = h("main", {}, Counter, ClockPanel, Search)
 
 const names = ["React", "Solid", "Svelte", "Vue", "Angular", "Preact", "Lit"]
 const LibraryLive = Layer.succeed(Library, {
-  // 输入越短越慢：没有取消机制的话，旧结果会盖掉新结果
+  // Shorter input is slower: without cancellation, old results would overwrite new ones
   search: (q) =>
     Effect.sleep(q.length <= 1 ? "800 millis" : "100 millis").pipe(
       Effect.map(() => names.filter((n) => n.toLowerCase().includes(q.toLowerCase()))),
@@ -71,7 +71,7 @@ const LibraryLive = Layer.succeed(Library, {
 mount(App, document.querySelector("#app")!).pipe(
   Effect.andThen(Effect.never),
   Effect.scoped,
-  Effect.provide(LibraryLive), // 删掉这一行就无法通过类型检查
+  Effect.provide(LibraryLive), // remove this line and it no longer type-checks
   Effect.provide(DomHost),
   Effect.runFork,
 )

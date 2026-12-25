@@ -1,5 +1,5 @@
-// 测试驱动，只编进测试版（-D DRIVER）。每行一条 JSON 命令，操作的是真实控件；
-// tree 导出真实控件树：类型、标识、文字、位置。协议对应 src/testing-native.ts。
+// Test driver, compiled into test builds only (-D DRIVER). One JSON command per line, acting on real controls;
+// tree exports the real control tree: type, identifier, text, position. The protocol matches src/testing-native.ts.
 #if DRIVER && os(macOS)
 import AppKit
 
@@ -7,13 +7,13 @@ private struct Fail: Error { let why: String; init(_ why: String) { self.why = w
 
 final class Driver {
   private let window: NSWindow, roots: [Root]
-  /// App 登记的检查项：名字 → 读出当前的真实情况
+  /// Checks the app registered: name → reads what is really the case right now
   var facts: [String: () -> Any] = [:]
   private var link: CADisplayLink?, tick: ((CADisplayLink) -> Void)?
   init(_ window: NSWindow, _ roots: [Root]) {
     self.window = window
     self.roots = roots
-    // 测试时真鼠标不算数，免得桌面上的鼠标碰巧路过
+    // The real mouse does not count in tests, in case it happens to pass over the window
     if ProcessInfo.processInfo.environment["HANDS_ON"] == nil { Root.pointer = { _ in nil } }
   }
 
@@ -23,7 +23,7 @@ final class Driver {
         let command = try! JSONSerialization.jsonObject(with: Data(line.utf8)) as! [String: Any]
         DispatchQueue.main.async { self.handle(command) }
       }
-      exit(0) // 测试进程没了就跟着退出
+      exit(0) // quit along with the test process
     }
   }
 
@@ -36,7 +36,7 @@ final class Driver {
     do {
       if command["do"] as! String == "scroll-bench" { return try scrollBench(command, reply) }
       let value = try run(command["do"] as! String, command)
-      // 等这一轮的微任务和布局都落定再回话，测试就不用猜要等多久
+      // Answers only after this round of microtasks and layout has settled, so tests need not guess how long to wait
       settled { [self] in
         window.layoutIfNeeded()
         Pane.open.forEach { $0.panel?.layoutIfNeeded() }
@@ -45,7 +45,7 @@ final class Driver {
     } catch { reply(["error": (error as? Fail)?.why ?? "\(error)"]) }
   }
 
-  /// 拖动的事件要过系统的事件队列，等它真的处理完
+  /// Drag events go through the system's event queue; wait until they have really been handled
   private var expected = 0
   private func settled(_ then: @escaping () -> Void, tries: Int = 400) {
     DispatchQueue.main.async { [self] in
@@ -53,10 +53,10 @@ final class Driver {
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { self.settled(then, tries: tries - 1) }
     }
   }
-  /// 除此之外还要等到什么
+  /// What else to wait for
   private var ready: () -> Bool = { true }
   private var grabbed: CGPoint?
-  /// 按住没松的滑块，和鼠标现在的位置
+  /// The slider still being held, and where the mouse is now
   private var held: (slider: Slider, at: CGPoint)?
   private func spot(_ slider: Slider, _ value: Double) -> CGPoint {
     let now = slider.doubleValue
@@ -71,7 +71,7 @@ final class Driver {
   }
   private func click(_ box: Box, _ n: Int = 1) {
     let at = center(box)
-    if box.draggable != nil { window.postEvent(mouse(.leftMouseUp, at, clicks: n), atStart: false) } // 能拖的格子按下后会一直等到松手
+    if box.draggable != nil { window.postEvent(mouse(.leftMouseUp, at, clicks: n), atStart: false) } // a cell that can be dragged keeps waiting for the release after a press
     box.mouseDown(with: mouse(.leftMouseDown, at, in: box.window, clicks: n))
     box.mouseUp(with: mouse(.leftMouseUp, at, in: box.window, clicks: n))
   }
@@ -82,47 +82,47 @@ final class Driver {
     case "tree": return nil
     case "press":
       if let id = c["id"] as? String, let chrome = Chrome.current, !chrome.barHidden, chrome.facts.contains(where: { $0.id == id }) {
-        guard Pane.sheet == nil else { throw Fail("\(id) 被弹窗挡住了") }
-        guard chrome.pressAction(id) else { throw Fail("\(id) 要用 menu 打开") }
+        guard Pane.sheet == nil else { throw Fail("\(id) is behind a dialog") }
+        guard chrome.pressAction(id) else { throw Fail("\(id) has to be opened with menu") }
         break
       }
       let view = try reachable(c)
       if let toggle = view as? Toggle { toggle.performClick(nil) } else if let button = view as? NSButton {
-        guard button.isEnabled else { throw Fail("\(c["id"]!) 是禁用的") }
+        guard button.isEnabled else { throw Fail("\(c["id"]!) is disabled") }
         button.performClick(nil)
       } else if let box = view as? Box, box.act != nil {
         click(box)
         if box.flex.handlers["onPress"] == nil { click(box, 2) }
-      } else if !(view is Box), let button = inner(view) { button.performClick(nil) // App 自己包了一层的系统按钮
-      } else { throw Fail("\(c["id"]!) 不能点") }
+      } else if !(view is Box), let button = inner(view) { button.performClick(nil) // a system button inside a wrapper of the app's own
+      } else { throw Fail("\(c["id"]!) cannot be pressed") }
     case "click":
-      guard let box = try reachable(c) as? Box, box.act != nil else { throw Fail("\(c["id"]!) 不能点") }
+      guard let box = try reachable(c) as? Box, box.act != nil else { throw Fail("\(c["id"]!) cannot be pressed") }
       click(box)
-    case "grab": // 按住，挪开一点点，算是拿起来了
-      guard let box = try reachable(c) as? Box, box.draggable != nil else { throw Fail("\(c["id"]!) 不能拖") }
+    case "grab": // press and move a little, which counts as picking it up
+      guard let box = try reachable(c) as? Box, box.draggable != nil else { throw Fail("\(c["id"]!) cannot be dragged") }
       let at = center(box)
       grabbed = at
       expected = Box.followed + 1
       RunLoop.main.perform(inModes: [.common]) { [self] in
         window.postEvent(mouse(.leftMouseDragged, CGPoint(x: at.x + 5, y: at.y)), atStart: false)
-        box.mouseDown(with: mouse(.leftMouseDown, at)) // 到松手才返回
+        box.mouseDown(with: mouse(.leftMouseDown, at)) // returns only on release
       }
     case "pull":
-      guard let from = grabbed else { throw Fail("手里没有东西") }
+      guard let from = grabbed else { throw Fail("nothing is being dragged") }
       let to = c["to"] as! String, y: CGFloat
       if to == "top" || to == "bottom" {
-        guard let scroll = try find(["id": c["within"]!]) as? Scroll else { throw Fail("不是滚动区") }
+        guard let scroll = try find(["id": c["within"]!]) as? Scroll else { throw Fail("not a scroller") }
         let r = scroll.convert(scroll.bounds, to: nil)
         y = to == "top" ? r.maxY - scroll.contentInsets.top : r.minY
       } else { y = center(try find(["id": to])).y }
       post(mouse(.leftMouseDragged, CGPoint(x: from.x + 5, y: y)))
       grabbed!.y = y
     case "drop":
-      guard let at = grabbed else { throw Fail("手里没有东西") }
+      guard let at = grabbed else { throw Fail("nothing is being dragged") }
       grabbed = nil
       post(mouse(.leftMouseUp, CGPoint(x: at.x + 5, y: at.y)))
     case "escape":
-      if grabbed == nil { // 没在拖东西：按给最前面的弹窗，没有弹窗就按给窗口
+      if grabbed == nil { // nothing is being dragged: the key goes to the frontmost dialog, or to the window if there is none
         let target = Pane.sheet?.panel ?? window
         target.sendEvent(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: target.windowNumber, context: nil,
                                           characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
@@ -132,25 +132,25 @@ final class Driver {
       post(NSEvent.keyEvent(with: .keyDown, location: .zero, modifierFlags: [], timestamp: ProcessInfo.processInfo.systemUptime, windowNumber: window.windowNumber, context: nil,
                             characters: "\u{1b}", charactersIgnoringModifiers: "\u{1b}", isARepeat: false, keyCode: 53)!)
     case "dismiss":
-      guard let panel = Pane.open.last?.panel else { throw Fail("没有能关的窗口") }
+      guard let panel = Pane.open.last?.panel else { throw Fail("no window to close") }
       _ = panel.delegate?.windowShouldClose?(panel)
     case "hover":
-      guard let view = try find(c) as? Hoverable, view.hoverable else { throw Fail("不支持悬停") }
+      guard let view = try find(c) as? Hoverable, view.hoverable else { throw Fail("does not support hovering") }
       view.hover(c["value"] as! Bool)
-    case "point": // 把鼠标放在这里（左上角为原点），之后不动
+    case "point": // puts the mouse here (origin at the top left) and leaves it there
       let at = CGPoint(x: c["x"] as! Double, y: window.frame.height - (c["y"] as! Double))
       Root.pointer = { _ in at }
       roots.forEach { $0.track() }
     case "menu":
-      // 子菜单用「外层 > 里层」
+      // Submenus are written "outer > inner"
       var menu = try menuOf(c)
       let path = (c["title"] as! String).components(separatedBy: " > ")
       for (n, title) in path.enumerated() {
         let i = menu.indexOfItem(withTitle: title)
-        guard i >= 0 else { throw Fail("菜单里没有 \(title)，只有 \(menu.items.map(\.title))") }
-        guard menu.items[i].isEnabled else { throw Fail("菜单里的 \(title) 是禁用的") }
+        guard i >= 0 else { throw Fail("the menu has no \(title), only \(menu.items.map(\.title))") }
+        guard menu.items[i].isEnabled else { throw Fail("the menu item \(title) is disabled") }
         if n < path.count - 1 {
-          guard let inner = menu.items[i].submenu else { throw Fail("\(title) 没有子菜单") }
+          guard let inner = menu.items[i].submenu else { throw Fail("\(title) has no submenu") }
           menu = inner
         } else { menu.performActionForItem(at: i) }
       }
@@ -164,9 +164,9 @@ final class Driver {
       }
       return list(try menuOf(c), "")
     case "choose":
-      guard let select = try reachable(c) as? Select else { throw Fail("不是下拉选择") }
-      guard select.isEnabled else { throw Fail("\(c["id"]!) 是禁用的") }
-      guard select.itemTitles.contains(c["title"] as! String) else { throw Fail("没有 \(c["title"]!)，只有 \(select.itemTitles)") }
+      guard let select = try reachable(c) as? Select else { throw Fail("not a dropdown") }
+      guard select.isEnabled else { throw Fail("\(c["id"]!) is disabled") }
+      guard select.itemTitles.contains(c["title"] as! String) else { throw Fail("no option \(c["title"]!), only \(select.itemTitles)") }
       select.selectItem(withTitle: c["title"] as! String)
       select.sendAction(select.action, to: select.target)
     case "slide":
@@ -177,38 +177,38 @@ final class Driver {
         other.mouseUp(with: mouse(.leftMouseUp, at, in: other.window))
         break
       }
-      guard let slider = control as? Slider else { throw Fail("不是滑块") }
+      guard let slider = control as? Slider else { throw Fail("not a slider") }
       slider.doubleValue = c["value"] as! Double
       slider.sendAction(slider.action, to: slider.target)
-    case "scrub": // 真的按住滑块，拖到这里，不松手
+    case "scrub": // really holds the slider and drags it here without letting go
       let value = c["value"] as! Double
       if let (slider, _) = held {
         let to = spot(slider, value)
         held!.at = to
         slider.window!.postEvent(mouse(.leftMouseDragged, to, in: slider.window), atStart: false)
       } else {
-        guard let slider = try reachable(c) as? Slider else { throw Fail("不是滑块") }
+        guard let slider = try reachable(c) as? Slider else { throw Fail("not a slider") }
         let from = spot(slider, slider.doubleValue), to = spot(slider, value)
         held = (slider, to)
         RunLoop.main.perform(inModes: [.common]) { [self] in
           slider.window!.postEvent(mouse(.leftMouseDragged, to, in: slider.window), atStart: false)
-          slider.mouseDown(with: mouse(.leftMouseDown, from, in: slider.window)) // 到松手才返回
+          slider.mouseDown(with: mouse(.leftMouseDown, from, in: slider.window)) // returns only on release
         }
       }
       let slider = held!.slider
       ready = { slider.dragging && abs(slider.doubleValue - value) <= (slider.maxValue - slider.minValue) / 40 }
     case "release":
-      guard let (slider, at) = held else { throw Fail("没有按住滑块") }
+      guard let (slider, at) = held else { throw Fail("no slider is being held") }
       held = nil
       slider.window!.postEvent(mouse(.leftMouseUp, at, in: slider.window), atStart: false)
       ready = { !slider.dragging }
     case "look": return look(try find(c))
     case "type":
-      guard let field = try reachable(c) as? Field else { throw Fail("不是输入框") }
+      guard let field = try reachable(c) as? Field else { throw Fail("not an input") }
       field.stringValue = c["text"] as! String
       field.changed()
-    case "keys": // 一个键一个键地按，走系统完整的输入流程
-      guard let field = try reachable(c) as? Field else { throw Fail("不是输入框") }
+    case "keys": // key by key, through the system's full input handling
+      guard let field = try reachable(c) as? Field else { throw Fail("not an input") }
       let window = field.window!
       window.makeKey()
       window.makeFirstResponder(field)
@@ -219,11 +219,11 @@ final class Driver {
         }
       }
     case "ask":
-      guard let fact = facts[c["name"] as! String] else { throw Fail("没有登记 \(c["name"]!)") }
+      guard let fact = facts[c["name"] as! String] else { throw Fail("not registered: \(c["name"]!)") }
       return fact()
-    case "quit": RunLoop.main.perform { NSApp.terminate(nil) } // 和 ⌘Q 一样从事件循环里来：从主队列里退出，等的时候主队列就不派活了
+    case "quit": RunLoop.main.perform { NSApp.terminate(nil) } // comes from the event loop, like ⌘Q: quitting from the main queue would keep that queue from handing out work during the wait
     case "scroll":
-      guard let scroll = try find(c) as? Scroll else { throw Fail("不是滚动区") }
+      guard let scroll = try find(c) as? Scroll else { throw Fail("not a scroller") }
       let inset = scroll.contentInsets.top, view = scroll.contentView
       scroll.browsed()
       if scroll.sideways {
@@ -239,20 +239,20 @@ final class Driver {
       NotificationCenter.default.post(name: NSControl.textDidChangeNotification, object: field)
     case "back", "forward":
       let i = name == "back" ? 0 : 1
-      guard Chrome.current!.canGo[i] else { throw Fail("\(name) 是禁用的") }
+      guard Chrome.current!.canGo[i] else { throw Fail("\(name) is disabled") }
       Chrome.current!.flex.handlers[name == "back" ? "onBack" : "onForward"]?(NSNull())
     case "command":
-      // 走真实的菜单项，顺便验证菜单接好了
+      // Goes through the real menu item, which also proves the menu is wired up
       let want = c["name"] as! String
       for menu in NSApp.mainMenu!.items.compactMap(\.submenu) {
         if let i = menu.items.firstIndex(where: { $0.representedObject as? String == want }) {
           menu.update()
-          guard menu.items[i].isEnabled else { throw Fail("\(want) 是灰的") }
+          guard menu.items[i].isEnabled else { throw Fail("\(want) is grayed out") }
           menu.performActionForItem(at: i)
           return NSNull()
         }
       }
-      throw Fail("菜单里没有命令 \(want)")
+      throw Fail("the menu bar has no command \(want)")
     case "resize": window.setContentSize(CGSize(width: c["width"] as! Double, height: c["height"] as! Double))
     case "shot":
       let shot = Process(), window = (c["pane"] as? Bool == true ? Pane.open.last?.panel : nil) ?? window
@@ -260,12 +260,12 @@ final class Driver {
       shot.arguments = ["-x", "-o", "-l\(window.windowNumber)", c["path"] as! String]
       try shot.run()
       shot.waitUntilExit()
-    default: throw Fail("不认识命令 \(name)")
+    default: throw Fail("unknown command \(name)")
     }
     return NSNull()
   }
 
-  // MARK: 画面上的样子，控件树里没有的
+  // MARK: What it looks like on screen, which the control tree does not show
 
   private func look(_ view: Control) -> [String: Any] {
     var out: [String: Any] = ["scale": view.layer.map { Double($0.transform.m11) } ?? 1, "moving": (view.layer?.animationKeys() ?? []).count]
@@ -280,10 +280,10 @@ final class Driver {
     if let slider = view as? Slider { out["thick"] = Double(slider.thick) }
     return out
   }
-  /// 正在退场的那些
+  /// The ones playing their exit
   func leaving(_ view: NSView) -> [String] { (((view as? Box)?.flex.leaving ?? false) ? [(view as! Box).flex.id ?? "?"] : []) + view.subviews.flatMap(leaving) }
 
-  // MARK: 找控件
+  // MARK: Finding controls
 
   private func inner(_ view: NSView) -> NSButton? { view as? NSButton ?? view.subviews.lazy.compactMap { [self] in inner($0) }.first }
   private func search(_ view: NSView, _ id: String) -> Control? {
@@ -294,36 +294,36 @@ final class Driver {
   }
   private func find(_ c: [String: Any]) throws -> Control {
     for root in Pane.open.reversed().map(\.root) + roots { if let found = search(root, c["id"] as! String) { return found } }
-    throw Fail("界面上没有 \(c["id"]!)")
+    throw Fail("not on screen: \(c["id"]!)")
   }
-  /// 控件的右键菜单、点开的菜单，或者工具栏上的菜单
+  /// A control's context menu, a menu opened by clicking, or one in the toolbar
   private func menuOf(_ c: [String: Any]) throws -> NSMenu {
     if let menu = Chrome.current?.actionMenu(c["id"] as! String) { return menu }
     if c["id"] as! String == "dock", let menu = Chrome.current.flatMap({ contextMenu($0.flex) }) { return menu }
-    guard let menu = contextMenu(try reachable(c).flex) else { throw Fail("没有菜单") }
+    guard let menu = contextMenu(try reachable(c).flex) else { throw Fail("no menu") }
     return menu
   }
-  /// visibleRect 可能比控件本身还大，要再裁一次。
+  /// visibleRect can be larger than the control itself, so clip it once more.
   private func visible(_ view: NSView) -> CGRect { view.visibleRect.intersection(view.bounds) }
   private func center(_ view: NSView) -> CGPoint {
     let r = visible(view)
     return view.convert(CGPoint(x: r.midX, y: r.midY), to: nil)
   }
-  /// 用户真的点得到才算：没滚出屏幕，也没被别的东西盖住。
+  /// Counts only if the user could really click it: not scrolled off screen, not covered by anything else.
   private func reachable(_ c: [String: Any]) throws -> Control {
     let view = try find(c)
-    if visible(view).isEmpty { throw Fail("\(c["id"]!) 在屏幕外") }
+    if visible(view).isEmpty { throw Fail("\(c["id"]!) is off screen") }
     let window = view.window!
-    if let sheet = Pane.sheet?.panel, sheet !== window { throw Fail("\(c["id"]!) 被弹窗挡住了") }
+    if let sheet = Pane.sheet?.panel, sheet !== window { throw Fail("\(c["id"]!) is behind a dialog") }
     let frame = window.contentView!.superview!, hit = frame.hitTest(frame.convert(center(view), from: nil))
     guard let hit, hit === view || hit.isDescendant(of: view) else {
-      let path = sequence(first: hit, next: { $0?.superview }).prefix(6).map { v in v.map { "\(type(of: $0))#\(($0 as? Control)?.flex.id ?? "")\($0.frame)" } ?? "无" }
-      throw Fail("\(c["id"]!) 点不到，点到的是 \(path.joined(separator: " ← "))")
+      let path = sequence(first: hit, next: { $0?.superview }).prefix(6).map { v in v.map { "\(type(of: $0))#\(($0 as? Control)?.flex.id ?? "")\($0.frame)" } ?? "none" }
+      throw Fail("\(c["id"]!) cannot be clicked; the click would land on \(path.joined(separator: " ← "))")
     }
     return view
   }
 
-  // MARK: 导出
+  // MARK: Export
 
   private func tree() -> [String: Any] {
     let chrome = Chrome.current
@@ -373,11 +373,11 @@ final class Driver {
     return node
   }
 
-  // MARK: 滚动性能
+  // MARK: Scrolling performance
 
-  /// 每帧滚固定距离，记录主线程花了多久（JS + 布局 + 提交绘制），以及两帧的间隔。
+  /// Scrolls a fixed distance per frame and records how long the main thread took (JS + layout + committing the drawing), and the time between frames.
   private func scrollBench(_ c: [String: Any], _ reply: @escaping ([String: Any]) -> Void) throws {
-    guard let scroll = try find(c) as? Scroll else { throw Fail("不是滚动区") }
+    guard let scroll = try find(c) as? Scroll else { throw Fail("not a scroller") }
     let frames = c["frames"] as! Int, step = CGFloat(c["step"] as! Double), view = scroll.contentView
     var work: [Double] = [], stamps: [Double] = []
     window.level = .floating

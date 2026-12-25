@@ -1,16 +1,16 @@
-// 数据库、文件、网络通不通的原生实现，对应 src/system.ts 的 Database、Files、Network。
+// Native database, files and network state, matching Database, Files and Network in src/system.ts.
 
 import Foundation
 import Network
 import SQLite3
 
-/// 每个名字一个 SQLite 文件、一个后台队列，用到才打开。名字用 / 分层，删和量大小可以给上面一层。
+/// One SQLite file and one background queue per name, opened on first use. Names are layered with /, so deleting and measuring also work on an upper layer.
 final class Databases {
   static let shared = Databases()
   private let folder = Disk.shared.folder.appendingPathComponent("databases")
   private var open: [String: Connection] = [:]
 
-  /// 不带扩展名的
+  /// Without the extension
   private func place(_ name: String) -> URL {
     name.split(separator: "/").reduce(folder) { $0.appendingPathComponent($1.addingPercentEncoding(withAllowedCharacters: .alphanumerics)!) }
   }
@@ -21,7 +21,7 @@ final class Databases {
     open[name] = made
     return made
   }
-  /// work：[{sql, args?, each?}]。done 在主线程，给的是 JSON：每一句一组行
+  /// work: [{sql, args?, each?}]. done runs on the main thread and gets JSON: one set of rows per statement
   func run(_ name: String, _ work: String, _ done: @escaping (String?, String) -> Void) {
     let connection = connection(name)
     connection.queue.async {
@@ -57,12 +57,12 @@ final class Databases {
 
   struct Failure: Error, CustomStringConvertible { let description: String }
 
-  /// 除了 queue 和 init，都只在它自己的队列里用
+  /// Everything except queue and init is used only on its own queue
   private final class Connection {
     let queue = DispatchQueue(label: "database", qos: .userInitiated)
     private let file: URL
     private var handle: OpaquePointer?
-    /// 同一句不用每次重新编译
+    /// The same statement is not compiled again each time
     private var ready: [String: OpaquePointer] = [:]
     init(_ file: URL) { self.file = file }
 
@@ -150,21 +150,21 @@ final class Databases {
 }
 
 private func bytesOf(_ url: URL) -> Int { (try? url.resourceValues(forKeys: [.fileSizeKey]).fileSize) ?? 0 }
-/// 文件，或者整个文件夹
+/// A file, or a whole folder
 private func bytesUnder(_ root: URL) -> Int {
   var bytes = bytesOf(root)
   let inside = FileManager.default.enumerator(at: root, includingPropertiesForKeys: [.fileSizeKey])
   while let file = inside?.nextObject() as? URL { bytes += bytesOf(file) }
   return bytes
 }
-/// 都能重新取回来，不用占备份的地方
+/// All of it can be fetched again, so it need not take up space in backups
 private func keepOutOfBackups(_ folder: URL) {
   var folder = folder, values = URLResourceValues()
   values.isExcludedFromBackup = true
   try? folder.setResourceValues(values)
 }
 
-/// App 自己的一个文件夹。下载时先写到一边，全到齐了才放到位。
+/// A folder that belongs to the app. Downloads are written off to the side and put in place only once complete.
 final class Files {
   static let shared = Files()
   private let folder = Disk.shared.folder.appendingPathComponent("files")
@@ -184,15 +184,15 @@ final class Files {
   }
   func url(_ path: String) -> URL { path.split(separator: "/").reduce(folder) { $0.appendingPathComponent(String($1)) } }
 
-  /// done(状态码, 字节数, 类型)；没得到回答是 done(0, 0, 原因)。都在主线程
+  /// done(status, size in bytes, type); no answer is done(0, 0, reason). Always on the main thread
   func fetch(_ urls: [String], _ headers: [String: String], _ to: String, _ done: @escaping (Int, Int, String) -> Void) -> Int {
     last += 1
     let id = last, part = FileManager.default.temporaryDirectory.appendingPathComponent("part-\(UUID().uuidString)"), target = url(to)
-    func end(_ status: Int, _ bytes: Int, _ type: String) { // 主线程
-      guard jobs.removeValue(forKey: id) != nil else { return } // 取消了的不再回话
+    func end(_ status: Int, _ bytes: Int, _ type: String) { // main thread
+      guard jobs.removeValue(forKey: id) != nil else { return } // cancelled: say nothing more
       done(status, bytes, type)
     }
-    func step(_ i: Int, _ type: String) { // 主线程
+    func step(_ i: Int, _ type: String) { // main thread
       guard let url = URL(string: urls[i]) else { return end(0, 0, "bad address") }
       var request = URLRequest(url: url)
       for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
@@ -232,7 +232,7 @@ final class Files {
   private func put(_ from: URL, _ to: URL) {
     try? FileManager.default.createDirectory(at: to.deletingLastPathComponent(), withIntermediateDirectories: true)
     try? FileManager.default.removeItem(at: to)
-    do { try FileManager.default.moveItem(at: from, to: to) } catch { print("文件放不到位：\(error)") }
+    do { try FileManager.default.moveItem(at: from, to: to) } catch { print("could not put the file in place: \(error)") }
   }
   private func later(_ work: @escaping () -> Void, _ done: @escaping () -> Void) { queue.async { work(); DispatchQueue.main.async(execute: done) } }
   func move(_ from: String, _ to: String, _ done: @escaping () -> Void) { later({ [self] in put(url(from), url(to)) }, done) }
@@ -249,7 +249,7 @@ private func append(_ more: URL, to file: URL) throws {
   try out.write(contentsOf: Data(contentsOf: more, options: .alwaysMapped))
 }
 
-/// 网络通不通、走的哪条路。
+/// Whether the network is up, and which path it uses.
 final class NetworkWatch {
   private let monitor = NWPathMonitor()
   private var last: (Bool, String)?
@@ -274,7 +274,7 @@ final class NetworkWatch {
     heard?(on, via)
   }
   #if DRIVER
-  /// 测试里假装拔了网线、换了网络
+  /// Tests pretend to pull the cable or switch networks
   static weak var current: NetworkWatch?
   private var pretending = false
   func pretend(_ on: Bool, _ via: String) { pretending = false; tell(on, via); pretending = true }

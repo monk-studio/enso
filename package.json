@@ -1,7 +1,7 @@
 {
   "name": "@monk-studio/enso",
   "version": "0.1.0",
-  "description": "信号 + Effect 的界面框架：一份 TypeScript，网页、macOS、iOS 各用自己的原生控件",
+  "description": "UI framework built on signals and Effect: one TypeScript codebase, with native controls on the web, macOS and iOS",
   "private": true,
   "type": "module",
   "files": ["src", "native"],

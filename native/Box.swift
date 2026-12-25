@@ -1,5 +1,5 @@
-// 容器和布局：CSS flex 的一个子集（gap、padding、grow、align、justify），两端共用。
-// 布局是增量的：改动只标脏自己到根的这条线，没脏且尺寸没变的子树整棵跳过。
+// Containers and layout: a subset of CSS flexbox (gap, padding, grow, align, justify), shared by both platforms.
+// Layout is incremental: a change marks only the line from itself to the root, and a clean subtree whose size is unchanged is skipped whole.
 
 import Foundation
 import JavaScriptCore
@@ -11,7 +11,7 @@ import UIKit
 
 func number(_ value: Any) -> CGFloat { CGFloat((value as? NSNumber)?.doubleValue ?? 0) }
 
-/// 自己是平台控件，孩子放在里面的 Box 里，两者共用一份 Flex。
+/// A platform control whose children live in the Box inside it; the two share one Flex.
 protocol Wrapper: Control { var content: Box { get } }
 
 final class Box: Surface, Control {
@@ -44,15 +44,15 @@ final class Box: Surface, Control {
 
   private var solid = false
   #if os(macOS)
-  /// 现在点了没用
+  /// Clicking does nothing right now
   private(set) var off = false
-  /// 有能点和不能点两种时候
+  /// Sometimes clickable, sometimes not
   private(set) var gated = false
   #endif
   private var items: [Control] { subviews.compactMap { ($0 as? Control).flatMap { $0.flex.visible && !$0.flex.detached && !$0.flex.leaving ? $0 : nil } } }
   private func gaps(_ n: Int) -> CGFloat { flex.gap * CGFloat(max(0, n - 1)) }
 
-  /// 横排时每个孩子分到的宽度：先满足固定的，剩余空间按 grow 分；不够就让 shrink 的几个缩一缩。
+  /// Width of each child in a row: fixed widths first, then the remaining space by grow; if there is not enough, the ones with shrink give way.
   private func widths(_ items: [Control], _ inner: CGFloat) -> [CGFloat] {
     var fixed = items.map { $0.flex.grow > 0 ? 0 : min(inner, measure($0, inner).width) }
     let left = inner - fixed.reduce(0, +) - gaps(items.count), free = max(0, left)
@@ -136,20 +136,20 @@ final class Box: Surface, Control {
   }
 
   #if os(macOS)
-  // 纯布局用的容器不挡点击，下面的内容照样能点
+  // A container that is only for layout does not block clicks; what is below stays clickable
   override func hitTest(_ point: NSPoint) -> NSView? {
     if flex.leaving { return nil }
     let hit = super.hitTest(point)
     return hit === self && !solid && flex.menu == nil && !flex.handlers.keys.contains(where: Box.mouse.contains) ? nil : hit
   }
-  /// 和鼠标有关的；只听尺寸变化的，不该挡住后面
+  /// Anything to do with the mouse; one that only listens for size changes should not block what is behind
   private static let mouse: Set = ["onPress", "onDoublePress", "onHover", "onDrag"]
   override func mouseDown(with event: NSEvent) {
     if let (drag, scroll) = draggable { return follow(event, drag, scroll) }
     if act == nil && !off { super.mouseDown(with: event) }
   }
   override func mouseUp(with event: NSEvent) { if draggable == nil { press(event) } }
-  /// 激活它要做的事：点一下就行的，或者要双击的。读屏软件和键盘不分这两种
+  /// What activating it does: by one click, or by two. Screen readers and the keyboard make no difference between them
   var act: ((Any) -> Void)? { off ? nil : flex.handlers["onPress"] ?? flex.handlers["onDoublePress"] }
   private func press(_ event: NSEvent) {
     guard !off, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
@@ -157,8 +157,8 @@ final class Box: Surface, Control {
     flex.handlers["onPress"]?(NSNull())
   }
 
-  // ---- 出现和消失 ----
-  /// 位置和内容立刻就是最终的，只有画面在动，所以点击和测试不用等
+  // ---- Appearing and disappearing ----
+  /// Position and content are final at once and only the picture moves, so clicks and tests need not wait
   fileprivate func enter() {
     flex.entering = false
     wantsLayer = true
@@ -166,7 +166,7 @@ final class Box: Surface, Control {
     if flex.transition == "trailing" && !still { layer.add(slide("transform.translation.x", from: bounds.width, to: nil), forKey: nil) }
     layer.add(fade(from: 0, to: nil), forKey: nil)
   }
-  /// 退场：JS 早已不管它了，这里演完就拿走
+  /// Leaving: JS has long let go of it; it plays out here and is then removed
   func leave() {
     flex.leaving = true
     guard let layer else { return removeFromSuperview() }
@@ -182,7 +182,7 @@ final class Box: Surface, Control {
     return aim(fade, from, to)
   }
 
-  /// 自己在一个能拖动的格子里：它的回调，和它所在的滚动区
+  /// It sits in a cell that can be dragged: the cell's callback, and the scroller it is in
   var draggable: (drag: (Any) -> Void, scroll: Scroll)? {
     let up = Array(sequence(first: self as NSView, next: \.superview))
     guard let drag = up.lazy.compactMap({ ($0 as? Box)?.flex.handlers["onDrag"] }).first,
@@ -190,11 +190,11 @@ final class Box: Surface, Control {
     return (drag, scroll)
   }
   #if DRIVER
-  /// 拖动时处理过几个事件；测试靠它知道刚才那一下已经生效
+  /// How many events have been handled while dragging; tests use it to know the last one took effect
   static var followed = 0
   #endif
-  /// 从按下到松手，事件都在这里收，不靠格子本身：拖到一半列表变了、这个格子被拿走了，也不会断。
-  /// 没挪动就松手，算点击。这里只报告鼠标在哪，落到哪由 JS 决定。
+  /// Every event from press to release is caught here rather than by the cell, so nothing breaks if the list changes midway and the cell is taken away.
+  /// Releasing without moving is a click. This only reports where the mouse is; where the item lands is up to JS.
   private func follow(_ down: NSEvent, _ drag: @escaping (Any) -> Void, _ scroll: Scroll) {
     let from = down.locationInWindow
     var moving = false
@@ -233,7 +233,7 @@ final class Box: Surface, Control {
 
 #if os(macOS)
 private let fadeTime = 0.2, slideTime = 0.4
-/// 用户在系统设置里关掉了动态效果
+/// The user has turned on Reduce Motion in System Settings
 private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
 private func slide(_ key: String, from: CGFloat?, to: CGFloat?) -> CAAnimation {
   let slide = CASpringAnimation(perceptualDuration: slideTime, bounce: 0)
@@ -241,7 +241,7 @@ private func slide(_ key: String, from: CGFloat?, to: CGFloat?) -> CAAnimation {
   slide.duration = slideTime * 1.5
   return aim(slide, from, to)
 }
-/// 没说起点或终点的，就是控件本来的样子。退场的演完停在终点，等着被拿走
+/// A start or end not mentioned is how the control normally looks. When leaving, it stops at the end and waits to be removed
 private func aim(_ animation: CABasicAnimation, _ from: CGFloat?, _ to: CGFloat?) -> CAAnimation {
   animation.fromValue = from
   animation.toValue = to
@@ -267,12 +267,12 @@ private func fitInto(_ view: Control, _ frame: CGRect) {
   let next = frame.integral, before = view.frame
   if before != next { view.frame = next }
   #if os(macOS)
-  // 位置立刻就是新的，只在画面上从旧位置滑过来，所以点击和测试看到的都是最终位置
+  // The position is new at once and only the picture slides over from the old one, so clicks and tests see the final position
   let across = before.minX - next.minX, down = before.minY - next.minY, far = hypot(across, down)
   if far != 0, far <= view.flex.glide, before.size == next.size, let layer = view.layer, !still {
     for (key, by) in [("transform.translation.x", across), ("transform.translation.y", down)] where by != 0 {
       let glide: CABasicAnimation
-      if far > 80 { glide = slide(key, from: by, to: nil) as! CABasicAnimation } else { // 挪得远的和整块面板滑进来一样快
+      if far > 80 { glide = slide(key, from: by, to: nil) as! CABasicAnimation } else { // moves over a long way take as long as a whole panel sliding in
         glide = CABasicAnimation(keyPath: key)
         glide.fromValue = by
         glide.duration = 0.18
@@ -298,12 +298,12 @@ func settle(_ view: Control) {
       if scroll.report() { root(of: scroll)?.again = true }
       return
     }
-    scroll.tile() // 先让系统算好滚动条和工具栏占的地方
+    scroll.tile() // let the system work out the room for scroll bars and the toolbar first
     let width = scroll.contentSize.width
     #else
     let width = scroll.bounds.width
     #endif
-    // 写死的高度是滚动区的，里面的内容该多高还是多高
+    // A fixed height belongs to the scroller; the content inside keeps its own height
     scroll.fit(CGSize(width: width, height: ceil(natural(scroll.content, width).height)))
     scroll.content.place()
     if scroll.report() { root(of: scroll)?.again = true }
@@ -317,8 +317,8 @@ func settle(_ view: Control) {
     wrapper.content.place()
   }
 }
-/// 滚动内容的高度不受外层 height 限制，单独量。
-/// 从改动的地方一路标脏到根。
+/// The height of scrolled content is not limited by the outer height, so it is measured separately.
+/// Marks everything from the change up to the root.
 func mark(_ view: PView) {
   var at: PView? = view
   while let v = at {
@@ -333,7 +333,7 @@ func root(of view: PView) -> Root? {
   return nil
 }
 
-/// 鼠标移上去会有反应的
+/// Reacts when the mouse is over it
 protocol Hoverable: PView {
   var hoverable: Bool { get }
   func hover(_ on: Bool)
@@ -343,12 +343,12 @@ extension Box: Hoverable {
   func hover(_ on: Bool) { flex.handlers["onHover"]?(on) }
 }
 
-/// 最外层容器。改动先攒着，由系统在下一帧统一排版。
+/// The outermost container. Changes add up, and the system lays them all out in the next frame.
 final class Root: Surface {
   static var arranging = false
-  /// 排版时可视区域变了，JS 可能又改了内容，需要再排一轮
+  /// If the visible area changed during layout, JS may have changed the content again, which takes another round
   var again = false
-  /// 排版之前先调好自己的大小；单独的窗口用它跟着内容走
+  /// Sets its own size before layout; a separate window uses this to follow its content
   var fit: () -> Void = {}
 
   func invalidate() {
@@ -359,7 +359,7 @@ final class Root: Surface {
     setNeedsLayout()
     #endif
   }
-  /// 立刻排完。滚动时用它，新露出来的格子和滚动在同一帧出现。
+  /// Lays out right now. Used while scrolling, so newly exposed cells appear in the same frame.
   func flush() {
     if Root.arranging { again = true; return }
     Root.arranging = true
@@ -376,18 +376,18 @@ final class Root: Surface {
       }
       if !again { return }
     }
-    print("布局没有稳定下来")
+    print("layout did not settle")
   }
   #if os(macOS)
   override func layout() { super.layout(); flush() }
-  /// 空白处不挡点击：好几个 Root 会叠在一起
+  /// Empty areas do not block clicks: several Roots can be stacked
   override func hitTest(_ point: NSPoint) -> NSView? { let hit = super.hitTest(point); return hit === self ? nil : hit }
 
-  // MARK: 悬停
-  // 只按「鼠标底下现在是谁」来算。鼠标不动、内容在动时（滚动、换页、格子循环使用）系统不会补发进出消息，
-  // 所以每次排完版也重算一遍。
+  // MARK: Hovering
+  // Goes only by what is under the mouse right now. When the content moves under a still mouse (scrolling, changing pages, reusing cells), the system sends no enter or exit events,
+  // so this is worked out again after every layout.
 
-  /// 鼠标在窗口里的位置；窗口不在最前面时没有。测试时由 Driver 指定。
+  /// Where the mouse is in the window; none when the window is not in front. In tests, the Driver sets it.
   static var pointer: (NSWindow) -> CGPoint? = { $0.isKeyWindow ? $0.mouseLocationOutsideOfEventStream : nil }
   private var hovered: [Hoverable] = [], due = false
   func track() {

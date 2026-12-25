@@ -1,11 +1,11 @@
-// 测试用的系统能力。数据库是真的 SQLite（bun 自带的），文件和网络状态在内存里。只给测试用，别的代码不要引用。
+// System capabilities for tests. The database is real SQLite (built into bun); files and network state live in memory. Tests only: no other code should import this.
 
 import { Database as Sqlite } from "bun:sqlite"
 import { Effect, Layer } from "effect"
 import { FetchHttp } from "./fetch-http"
 import { type Cell, Database, DatabaseFailure, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Product, Secrets, Shell, Shop, ShopFailure, type Sql, Storage } from "./system"
 
-/** 在后台做完再回话，和真的一样不是当场就有 */
+/** Works in the background and answers later, never on the spot, just like the real one */
 const later = Effect.promise(() => new Promise<void>((done) => setImmediate(done)))
 
 export const memoryDatabase = (open = new Map<string, Sqlite>()) => {
@@ -41,7 +41,7 @@ export const memoryFiles = (files = new Map<string, Uint8Array>()) => {
           parts.push(await answer.bytes())
         }
         const whole = new Uint8Array(Buffer.concat(parts))
-        if (signal.aborted) throw new Error("cancelled") // 取消了的，刚好取完也不留下
+        if (signal.aborted) throw new Error("cancelled") // cancelled: even if it just finished, nothing is kept
         files.set(to, whole)
         return { status: 200, bytes: whole.length, type }
       },
@@ -54,7 +54,7 @@ export const memoryFiles = (files = new Map<string, Uint8Array>()) => {
   })
 }
 
-/** 可以随时拔掉的网线 */
+/** A network cable you can pull at any time */
 export class FakeNetwork {
   private readonly heard = new Set<(path: NetworkPath) => void>()
   constructor(private path: NetworkPath = { on: true, via: "wifi" }) {}
@@ -62,7 +62,7 @@ export class FakeNetwork {
   readonly layer = Layer.succeed(Network, { listen: (heard) => { this.heard.add(heard); heard(this.path); return () => this.heard.delete(heard) } })
 }
 
-/** 剪贴板里有什么、打开过哪些网址；系统自己取图片时会带什么请求头 */
+/** What is on the clipboard, which URLs were opened, and which headers the system would send when it fetches images */
 export class FakeShell {
   copied: string | undefined
   readonly opened: string[] = []
@@ -73,25 +73,25 @@ export class FakeShell {
   })
 }
 
-/** 发出去的通知；用户不让发，就一条也没有 */
+/** Notifications sent; none at all if the user does not allow them */
 export class FakeNotifier {
   readonly sent: Note[] = []
   allows = true
   readonly layer = Layer.succeed(Notifier, { allowed: Effect.sync(() => this.allows), show: (note) => { if (this.allows) this.sent.push(note) } })
 }
-/** 留着的图占多少 */
+/** How much the kept pictures take up */
 export class FakePictures {
   bytes = 2_500_000
   readonly layer = Layer.succeed(Pictures, { size: Effect.sync(() => this.bytes), clear: Effect.sync(() => { this.bytes = 0 }) })
 }
-/** 假的商店：最贵的那样会取消，中间的买不成，别的一买就成 */
+/** A fake store: the most expensive item gets cancelled, the middle one fails, the rest succeed at once */
 export class FakeShop {
   goods: ReadonlyArray<Product> = [["3", "Big Tip", 9.99], ["1", "Small Tip", 0.99], ["2", "Medium Tip", 4.99]].map(([n, name, amount]) =>
     ({ id: `com.monk_studio.jellyfin_music.donation_${n}`, name: name as string, detail: `${name} for the developer`, price: `$${amount}`, amount: amount as number }))
   readonly past: string[] = []
   reviews = 0
   private readonly heard = new Set<(id: string) => void>()
-  /** 别处买的，现在才到 */
+  /** Bought elsewhere, arriving only now */
   arrive(id: string) { this.past.push(id); for (const tell of [...this.heard]) tell(id) }
   readonly layer = Layer.succeed(Shop, {
     products: (ids) => Effect.delay(Effect.suspend(() => (this.goods.length ? Effect.succeed(this.goods.filter((g) => ids.includes(g.id))) : Effect.fail(new ShopFailure({ detail: "The store is closed" })))), 20),
@@ -106,7 +106,7 @@ export class FakeShop {
   })
 }
 
-/** 一台假的电脑：盘上有什么、网通不通都看得到，关了 App 再开还是这些 */
+/** A fake computer: what is on disk and whether the network is up are both visible, and they survive closing and reopening the app */
 export const computer = () => {
   const disk = new Map<string, string>(), vault = new Map<string, string>(), databases = new Map<string, Sqlite>(), files = new Map<string, Uint8Array>(), network = new FakeNetwork(), shell = new FakeShell(), notifier = new FakeNotifier(), pictures = new FakePictures(), shop = new FakeShop()
   return { disk, vault, databases, files, network, shell, notifier, pictures, shop, layer: Layer.mergeAll(notifier.layer, pictures.layer, shop.layer, FetchHttp, Layer.succeed(Storage, inMemory(disk)), Layer.succeed(Secrets, inMemory(vault)), memoryDatabase(databases), memoryFiles(files), network.layer, shell.layer) }

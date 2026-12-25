@@ -1,4 +1,4 @@
-// native-env.ts 在 JavaScriptCore 里补上的全局函数。只有原生端的 tsconfig 引用它；没列在这里的，真 App 里就没有。
+// Globals that native-env.ts adds to JavaScriptCore. Only the tsconfig for native code refers to this; whatever is not listed here does not exist in the real app.
 declare function setTimeout(f: () => void, ms?: number): number
 declare function clearTimeout(id: number | undefined): void
 declare function queueMicrotask(f: () => void): void

@@ -1,4 +1,4 @@
-// 网页端的 Host，外加只有网页能用的 h（直接写 HTML 标签）。
+// Host for the web, plus h, which only the web has (writes HTML tags directly).
 
 import { Context, Effect, Layer, type Scope } from "effect"
 import { type Child as NodeChild, element, type ErrorOf, type HandlerNeeds, Host, type HostOps, type NeedsOf, UINode } from "./render"
@@ -10,7 +10,7 @@ const tree: Pick<HostOps, "insert" | "remove"> = {
   remove: (node: ChildNode) => node.remove(),
 }
 
-// ---- 跨端控件在网页上的样子 ----
+// ---- How the cross-platform controls look on the web ----
 
 const COLORS: Record<string, string> = {
   label: "CanvasText",
@@ -76,14 +76,14 @@ const portable: HostOps = {
       case "onInput": el.oninput = () => value(el.value); break
       case "onChange": el.onchange = () => value(el.checked); break
       case "onSubmit": el.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) value() }; break
-      default: throw new Error(`网页端不认识属性 ${key}`)
+      default: throw new Error(`the web does not know the property ${key}`)
     }
   },
 }
 
-// ---- 网页专属 ----
+// ---- Web only ----
 
-/** 只有网页端提供它。用了 h 的组件就带上这个依赖，拿去编原生会报类型错误。 */
+/** Only the web provides it. A component that uses h carries this dependency, so building it for native is a type error. */
 export class Dom extends Context.Service<Dom, HostOps>()("enso/Dom") {}
 
 const html: HostOps = {
@@ -116,7 +116,7 @@ const textNode = (child: string | number | Read<string | number>): NodeChild => 
 }
 const isNode = (child: Child): child is NodeChild => child instanceof UINode || Effect.isEffect(child)
 
-/** 直接写 HTML 元素。 */
+/** Writes HTML elements directly. */
 export const h = <K extends keyof Tags, P extends Props, C extends ReadonlyArray<Child>>(
   tag: K,
   props: P,

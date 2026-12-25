@@ -6,16 +6,16 @@ type Case = { before: (s: Subject) => Promise<Row[]>; run: (s: Subject, rows: Ro
 const load = (n: number) => async (s: Subject) => { const r = make(n); await s.setRows([]); await s.setRows(r); return r }
 
 const cases: Record<string, Case> = {
-  "创建 1,000 行": { before: load(0), run: (s) => s.setRows(make(1000)), expect: () => 1000 },
-  "全部替换 1,000 行": { before: load(1000), run: (s) => s.setRows(make(1000)), expect: () => 1000 },
-  "每 10 行更新 1 行": { before: load(1000), run: (s, r) => s.setRows(r.map((x, i) => (i % 10 ? x : { ...x, label: x.label + "!" }))), expect: () => 1000 },
-  "更新全部 1,000 行": { before: load(1000), run: (s, r) => s.setRows(r.map((x) => ({ ...x, label: x.label + "!" }))), expect: () => 1000 },
-  "选中 1 行": { before: load(1000), run: (s, r) => s.select(r[500].id), expect: () => 1000 },
-  "交换 2 行": { before: load(1000), run: (s, r) => { const n = [...r]; [n[1], n[998]] = [n[998], n[1]]; return s.setRows(n) }, expect: () => 1000 },
-  "删除 1 行": { before: load(1000), run: (s, r) => s.setRows(r.filter((_, i) => i !== 500)), expect: () => 999 },
-  "清空 1,000 行": { before: load(1000), run: (s) => s.setRows([]), expect: () => 0 },
-  "拖拽 1,000 次移动": { before: load(1000), run: async (s) => { for (let i = 1; i <= 1000; i++) await s.move(i) }, expect: () => 1000 },
-  "创建 10,000 行": { before: load(0), run: (s) => s.setRows(make(10000)), expect: () => 10000 },
+  "create 1,000 rows": { before: load(0), run: (s) => s.setRows(make(1000)), expect: () => 1000 },
+  "replace all 1,000 rows": { before: load(1000), run: (s) => s.setRows(make(1000)), expect: () => 1000 },
+  "update every 10th row": { before: load(1000), run: (s, r) => s.setRows(r.map((x, i) => (i % 10 ? x : { ...x, label: x.label + "!" }))), expect: () => 1000 },
+  "update all 1,000 rows": { before: load(1000), run: (s, r) => s.setRows(r.map((x) => ({ ...x, label: x.label + "!" }))), expect: () => 1000 },
+  "select 1 row": { before: load(1000), run: (s, r) => s.select(r[500].id), expect: () => 1000 },
+  "swap 2 rows": { before: load(1000), run: (s, r) => { const n = [...r]; [n[1], n[998]] = [n[998], n[1]]; return s.setRows(n) }, expect: () => 1000 },
+  "remove 1 row": { before: load(1000), run: (s, r) => s.setRows(r.filter((_, i) => i !== 500)), expect: () => 999 },
+  "clear 1,000 rows": { before: load(1000), run: (s) => s.setRows([]), expect: () => 0 },
+  "drag, 1,000 moves": { before: load(1000), run: async (s) => { for (let i = 1; i <= 1000; i++) await s.move(i) }, expect: () => 1000 },
+  "create 10,000 rows": { before: load(0), run: (s) => s.setRows(make(10000)), expect: () => 10000 },
 }
 
 const settle = () => new Promise<void>((r) => { const c = new MessageChannel(); c.port1.onmessage = () => r(); c.port2.postMessage(0) })

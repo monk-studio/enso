@@ -1,4 +1,4 @@
-// AppKit 和 UIKit 的差异都收在这个文件里，其余代码两端共用。
+// Every difference between AppKit and UIKit is kept in this file; the rest of the code is shared.
 
 #if os(macOS)
 import AppKit
@@ -19,7 +19,7 @@ let defaultFontSize: CGFloat = 17
 #endif
 
 #if os(macOS)
-/// App 可以换成自己的强调色，开着的窗口马上跟着变
+/// The app can switch to its own accent color, and open windows change right away
 var accentColor = NSColor.controlAccentColor {
   didSet {
     accents += 1
@@ -33,14 +33,14 @@ var accentColor = NSColor.controlAccentColor {
     for window in NSApp.windows { window.contentView.map(tint) }
   }
 }
-/// 换过几次强调色
+/// How many times the accent color has changed
 private(set) var accents = 0
 let namedAccents: [String: NSColor] = ["red": .systemRed, "orange": .systemOrange, "yellow": .systemYellow, "green": .systemGreen, "blue": .systemBlue, "purple": .systemPurple, "pink": .systemPink]
 #endif
 
 func platformColor(_ name: String) -> PColor {
   if name.hasPrefix("#"), let v = UInt32(name.dropFirst(), radix: 16) {
-    let solid = name.count <= 7, rgb = solid ? v : v >> 8 // 八位的，最后两位是不透明度
+    let solid = name.count <= 7, rgb = solid ? v : v >> 8 // with eight digits, the last two are opacity
     return PColor(red: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: solid ? 1 : CGFloat(v & 255) / 255)
   }
   #if os(macOS)
@@ -66,7 +66,7 @@ func platformColor(_ name: String) -> PColor {
   #endif
 }
 
-/// 平台控件的统一接口。每个实例都带着自己的布局属性和事件回调。
+/// What all platform controls have in common. Each instance carries its own layout properties and event callbacks.
 protocol Control: PView {
   var flex: Flex { get }
   func set(_ key: String, _ value: Any) -> Bool
@@ -75,51 +75,51 @@ protocol Control: PView {
 
 final class Flex {
   var gap: CGFloat = 0, padding: CGFloat = 0, grow: CGFloat = 0
-  /// 横排放不下时，差的宽度由 shrink 大于零的几个按原来的宽度分担
+  /// When a row is too narrow, the ones with shrink above zero share the shortfall in proportion to their widths
   var shrink: CGFloat = 0
   var width: CGFloat?, height: CGFloat?
-  /// 高 = 宽 × aspect
+  /// height = width × aspect
   var aspect: CGFloat?
-  /// 只在 free 容器里有用：由 JS 直接给出位置
+  /// Only useful inside a free container: JS gives the position directly
   var x: CGFloat = 0, y: CGFloat = 0
   var visible = true
-  /// 位置变动不超过这么远时滑过去，再远就直接到位；0 是从不滑动
+  /// Slides when it moves no further than this, otherwise jumps straight there; 0 never slides
   var glide: CGFloat = 0
-  /// 控件类型和标识，给测试和读屏软件用
+  /// Control type and identifier, for tests and screen readers
   var type = "", id: String?
-  /// 是几个里选一个的那种，要告诉读屏软件选没选中
+  /// It is one choice among several, so screen readers need to know whether it is the chosen one
   var selectable = false
-  /// 自己或子孙变过，需要重排。没变过的子树整棵跳过。
+  /// It or a descendant changed and needs layout. Unchanged subtrees are skipped whole.
   var dirty = true
   var measured: [CGFloat: CGSize] = [:]
   var placed: CGSize?
-  /// 内容从工具栏下面开始排
+  /// Content is laid out from below the toolbar
   var belowToolbar = false
-  /// 用到强调色的属性，换颜色时重新设一遍
+  /// Properties that use the accent color; set again when it changes
   var tints: [String: String] = [:]
-  /// 画在别的窗口里，不占这里的位置
+  /// Drawn in another window, so it takes up no room here
   var detached = false
-  /// 出现和消失的样子："fade" 淡入淡出，"trailing" 从右边滑进滑出；空的就是立刻
+  /// How it appears and disappears: "fade" fades, "trailing" slides in and out from the right; empty means at once
   var transition = ""
-  /// 刚放进正在显示的界面，排好位置就开始入场
+  /// Just added to UI on screen; its entrance starts once it has a position
   var entering = false
-  /// JS 那边已经没有它了，只是还在退场
+  /// JS no longer has it; it is only playing its exit
   var leaving = false
   var align: String, justify = "start"
-  /// JS 回调。节点移除时清空，否则 JS 和视图会互相持有。
+  /// JS callbacks. Cleared when the node is removed, or JS and the view would keep each other alive.
   var handlers: [String: (Any) -> Void] = [:]
   var menu: JSValue?
-  /// 输入框一出现光标就在里面
+  /// The input has the cursor as soon as it appears
   var focus = false
   init(align: String = "stretch") { self.align = align }
 }
 
-// MARK: 文字
+// MARK: Text
 
 final class Label: PView, Control {
   let flex = Flex()
   private var content = "", size = defaultFontSize, weight = PFont.Weight.regular, color = "label", strike = false, lines = 0, mono = false, centered = false
-  /// 亮着前几个字；没有就全亮
+  /// How many leading characters are lit; without it, all of them
   private(set) var lit: Int?
   var string: String { content }
 
@@ -155,7 +155,7 @@ final class Label: PView, Control {
     show(styled)
     return true
   }
-  /// 下一次画的时候从旧样子淡过去
+  /// The next drawing fades over from the old look
   private func fade() {
     let change = CATransition()
     change.type = .fade
@@ -173,8 +173,8 @@ final class Label: PView, Control {
   init() { super.init(frame: .zero); field.isSelectable = false; addSubview(field) }
   private func show(_ s: NSAttributedString) { field.attributedStringValue = s }
   private func limit(_ n: Int) { field.maximumNumberOfLines = n }
-  private func pick(_ on: Bool) { field.isSelectable = on; field.allowsEditingTextAttributes = on } // 不开后面这个，一选中颜色和字体就没了
-  override func hitTest(_ point: NSPoint) -> NSView? { field.isSelectable ? super.hitTest(point) : nil } // 文字不挡点击
+  private func pick(_ on: Bool) { field.isSelectable = on; field.allowsEditingTextAttributes = on } // without the latter, selecting would drop colors and fonts
+  override func hitTest(_ point: NSPoint) -> NSView? { field.isSelectable ? super.hitTest(point) : nil } // text does not block clicks
   func natural(_ maxWidth: CGFloat) -> CGSize {
     field.cell!.cellSize(forBounds: CGRect(x: 0, y: 0, width: maxWidth, height: .greatestFiniteMagnitude))
   }
@@ -192,7 +192,7 @@ final class Label: PView, Control {
 }
 
 #if os(macOS)
-// MARK: AppKit 控件
+// MARK: AppKit controls
 
 final class Button: NSButton, Control {
   let flex = Flex()
@@ -244,7 +244,7 @@ final class Toggle: NSSwitch, Control {
   required init?(coder: NSCoder) { fatalError() }
 }
 
-/// 单行输入框。密码框必须是 NSSecureTextField 的子类（系统会检查），没法继承普通的那个，所以共用的写在这里。
+/// Single-line inputs. A password input has to be a subclass of NSSecureTextField (the system checks), so it cannot inherit from the plain one; what they share is written here.
 protocol Field: NSTextField, NSTextFieldDelegate, Control {}
 extension Field {
   func prepare() {
@@ -258,7 +258,7 @@ extension Field {
     case "value": if let s = value as? String, s != stringValue { stringValue = s }
     case "placeholder": placeholderString = value as? String
     case "focus": flex.focus = value as? Bool ?? false
-    case "look": // 没有边框，只有字
+    case "look": // no border, only text
       isBezeled = false
       isBordered = false
       drawsBackground = false
@@ -285,7 +285,7 @@ final class Input: NSTextField, Field {
   func controlTextDidChange(_ note: Notification) { changed() }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool { submit(selector) }
 }
-/// 不显示内容的输入框
+/// An input that hides what is typed
 final class Secret: NSSecureTextField, Field {
   let flex = Flex()
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); arrived() }
@@ -295,11 +295,11 @@ final class Secret: NSSecureTextField, Field {
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool { submit(selector) }
 }
 
-/// 背景和圆角。颜色在绘制时解析，深浅色切换会自动跟随。
+/// Background and rounded corners. Colors are resolved while drawing, so they follow light and dark mode.
 class Surface: NSView {
   var fill: String? { didSet { wantsLayer = true; needsDisplay = true } }
   var radius: CGFloat = 0 { didSet { wantsLayer = true; needsDisplay = true } }
-  /// 从上到下的渐变，垫在内容下面
+  /// A gradient from top to bottom, behind the content
   private var shade: CAGradientLayer?
   var gradient: [(at: Double, color: String)] = [] {
     didSet {
@@ -350,7 +350,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
     if report() { root(of: self)?.flush() }
   }
   @objc func browsed() { flex.handlers["onBrowse"]?(NSNull()) }
-  /// 这一次滚动手势归谁，开始时就定下来，中途不换
+  /// Who this scroll gesture belongs to is settled at its start and does not change midway
   private var mine = true
   override func scrollWheel(with event: NSEvent) {
     if !sideways { if event.phase.isEmpty { browsed() }; return super.scrollWheel(with: event) }
@@ -359,7 +359,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
     if mine { super.scrollWheel(with: event) } else { nextResponder?.scrollWheel(with: event) }
   }
 
-  /// 可视区域变了就告诉 JS；返回有没有变。
+  /// Tells JS when the visible area changed; returns whether it did.
   @discardableResult func report() -> Bool {
     guard let handler = flex.handlers["onViewport"] else { return false }
     let v = contentView.bounds
@@ -371,19 +371,19 @@ final class Scroll: NSScrollView, Control, Wrapper {
   }
   func fit(_ size: CGSize) {
     if content.frame.size != size { content.frame = CGRect(origin: .zero, size: size) }
-    // 用户还没滚过时停在最顶端；工具栏的高度由系统算成 contentInsets
+    // Stays at the very top until the user has scrolled; the system turns the toolbar's height into contentInsets
     if !started, contentView.bounds.minY != -contentInsets.top { contentView.scroll(to: CGPoint(x: 0, y: -contentInsets.top)) }
     if let (y, smooth) = wanted {
       wanted = nil
       let to = CGPoint(x: 0, y: max(-contentInsets.top, min(y, size.height - contentView.bounds.height)))
       if smooth { return glide(to) }
       started = true
-      reported = [] // 不管最后停在哪都报一次：JS 以为到了 y，实际可能被两头挡住
+      reported = [] // report wherever it ends up: JS thinks it reached y, but either end may have stopped it
       contentView.scroll(to: to)
       reflectScrolledClipView(contentView)
     }
   }
-  /// JS 要滚到哪里。等内容的新高度排好了再滚，两者在同一帧生效。
+  /// Where JS wants to scroll. It waits until the content's new height is laid out, so both take effect in the same frame.
   private var wanted: (y: CGFloat, smooth: Bool)?
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
@@ -399,7 +399,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
     }
     return true
   }
-  /// 要滚到正中间的控件。等它排好了位置再滚
+  /// The control to scroll to the middle. Scrolls once it has a position
   private var target: String?
   private(set) var revealed: String?
   func revealTarget() {
@@ -427,7 +427,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
   required init?(coder: NSCoder) { fatalError() }
 }
 #else
-// MARK: UIKit 控件
+// MARK: UIKit controls
 
 final class Button: UIButton, Control {
   let flex = Flex()

@@ -1,4 +1,4 @@
-// 跨端控件：只用这里的东西写组件，就能在网页、macOS 和 iOS 上跑。
+// Cross-platform controls: a component written with only these runs on the web, macOS and iOS.
 
 import { Context, Effect, type Scope } from "effect"
 import { type Child, element, type ErrorOf, type HandlerNeeds, Host, type NeedsOf, type UINode } from "./render"
@@ -7,13 +7,13 @@ import type { Read } from "./signal"
 type Value<A> = A | Read<A>
 type Handler<A> = (payload: A) => void | Effect.Effect<unknown, never, any>
 
-/** 语义色：各平台映射到自己的系统色，深色模式自动跟随。写 #RRGGBBAA 可以带不透明度。 */
+/** Semantic colors: each platform maps them to its own system colors, and dark mode follows. #RRGGBBAA carries opacity. */
 export type Color = "label" | "secondary" | "accent" | "danger" | "card" | "separator" | "clear" | `#${string}`
 
 interface Common {
-  /** 标识，测试靠它找控件 */
+  /** Identifier; tests find controls by it */
   readonly id?: Value<string>
-  /** 占满剩余空间的比例 */
+  /** Share of the remaining space to fill */
   readonly grow?: number
   readonly width?: Value<number>
   readonly height?: Value<number>
@@ -32,18 +32,18 @@ export interface TextProps extends Common {
   readonly weight?: "regular" | "semibold" | "bold"
   readonly color?: Value<Color>
   readonly strike?: Value<boolean>
-  /** 每个字一样宽，给代码和数字码用 */
+  /** All characters equally wide, for code and numbers */
   readonly mono?: boolean
-  /** 能用鼠标选中、拷贝 */
+  /** Can be selected with the mouse and copied */
   readonly selectable?: boolean
-  /** 每一行都居中 */
+  /** Every line centered */
   readonly centered?: boolean
 }
 export interface ButtonProps extends Common {
   readonly onPress: Handler<void>
   readonly kind?: "normal" | "primary" | "plain"
   readonly enabled?: Value<boolean>
-  /** 文字前面的系统图标；网页上没有 */
+  /** System icon in front of the text; the web has none */
   readonly symbol?: string
 }
 export interface InputProps extends Common {
@@ -51,13 +51,13 @@ export interface InputProps extends Common {
   readonly placeholder?: string
   readonly onInput: Handler<string>
   readonly onSubmit?: Handler<void>
-  /** 一出现光标就在里面 */
+  /** Has the cursor as soon as it appears */
   readonly focus?: boolean
 }
 export interface ToggleProps extends Common {
   readonly value: Value<boolean>
   readonly onChange: Handler<boolean>
-  /** 给读屏软件用的名字 */
+  /** Name for screen readers */
   readonly label: Value<string>
 }
 
@@ -78,11 +78,11 @@ const box = (type: string) =>
 
 export const column = box("column")
 export const row = box("row")
-/** 内容超出时竖向滚动 */
+/** Scrolls vertically when the content overflows */
 export const scroll = box("scroll")
 export const spacer = (): Built<{}> => make("row", { grow: 1 })
 
-/** 文字。片段里写函数就是响应式的。 */
+/** Text. A function among the pieces is reactive. */
 export const text = <P extends TextProps>(
   props: P,
   ...parts: ReadonlyArray<string | number | Read<string | number>>
@@ -93,6 +93,6 @@ export const text = <P extends TextProps>(
 export const button = <P extends ButtonProps>(props: P, label: Value<string>): Built<P> =>
   make("button", { ...props, text: label })
 export const input = <P extends InputProps>(props: P): Built<P> => make("input", props)
-/** 输入时不显示内容 */
+/** Hides what is typed */
 export const password = <P extends InputProps>(props: P): Built<P> => make("password", props)
 export const toggle = <P extends ToggleProps>(props: P): Built<P> => make("toggle", props)

@@ -1,4 +1,4 @@
-// 响应式内核：读的时候记账，写的时候通知。
+// Reactive core: reads are recorded, writes notify.
 
 export type Read<A> = () => A
 export interface Signal<A> extends Read<A> {
@@ -34,7 +34,7 @@ const observe = <A>(o: Observer | undefined, read: Read<A>): A => {
   }
 }
 
-/** 状态：一个值 + 一个订阅者列表。 */
+/** State: a value plus a list of subscribers. */
 export const signal = <A>(value: A): Signal<A> => {
   const subs = new Set<Observer>()
   const read = () => (track(subs), value)
@@ -46,7 +46,7 @@ export const signal = <A>(value: A): Signal<A> => {
   return Object.assign(read, { set, update: (f: (value: A) => A) => set(f(value)) })
 }
 
-/** 派生值：上游变了只标脏，有人读才重算。 */
+/** Derived value: an upstream change only marks it dirty; it recomputes when someone reads it. */
 export const computed = <A>(read: Read<A>): Read<A> => {
   const subs = new Set<Observer>()
   let cache: { value: A } | undefined
@@ -64,7 +64,7 @@ export const computed = <A>(read: Read<A>): Read<A> => {
   }
 }
 
-// ---- 以下只给渲染层用，不对组件作者导出 ----
+// ---- For the rendering layer only, not exported to component authors ----
 
 interface Watcher extends Observer {
   readonly id: number
@@ -73,7 +73,7 @@ interface Watcher extends Observer {
 
 let nextId = 0
 const queue = new Set<Watcher>()
-const heap: Watcher[] = [] // 按 id 的小顶堆；已停止的 watcher 留在堆里，弹出时跳过
+const heap: Watcher[] = [] // Min-heap by id; stopped watchers stay in the heap and are skipped when popped
 
 const push = (w: Watcher) => {
   let i = heap.push(w) - 1
@@ -104,7 +104,7 @@ const pop = (): Watcher | undefined => {
 }
 
 const flush = () => {
-  // 父节点总比子节点先创建。按 id 执行，父级就能先卸载掉过期的子级。
+  // A parent is always created before its children. Running in id order lets it unmount stale children first.
   for (let next = pop(); next; next = pop()) {
     if (!queue.delete(next)) continue
     try {
@@ -115,7 +115,7 @@ const flush = () => {
   }
 }
 
-/** 立即执行一次；之后每当 read 的结果变化，就在微任务里再执行。返回停止函数。 */
+/** Runs once right away; after that, runs again in a microtask whenever the result of read changes. Returns a function that stops it. */
 export const watch = <A>(read: Read<A>, react: (value: A) => void): (() => void) => {
   let last: { value: A } | undefined
   const self: Watcher = {

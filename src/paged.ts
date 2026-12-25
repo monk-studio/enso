@@ -1,4 +1,4 @@
-// 分页列表：总数一开始就知道，内容滚到哪里取到哪里。飞快滚过去的部分不会去请求。
+// Paged list: the total is known up front, and content is fetched wherever you scroll to. Parts that fly past are never requested.
 
 import { Effect, type Scope } from "effect"
 import { forker } from "./core"
@@ -6,16 +6,16 @@ import { type Read, signal } from "./signal"
 
 export interface Page<A> { readonly items: ReadonlyArray<A>; readonly total: number }
 export interface Paged<A, E = never> {
-  /** 还没有拿到第一页时是 undefined */
+  /** undefined until the first page arrives */
   readonly total: Read<number | undefined>
-  /** 还没取到时是 undefined */
+  /** undefined until fetched */
   readonly at: (index: number) => A | undefined
-  /** 最近一次请求的错误；成功一次就清掉 */
+  /** Error of the latest request; cleared by the next success */
   readonly error: Read<E | undefined>
-  /** 现在要看 [from, to) 这一段 */
+  /** The range [from, to) is wanted now */
   readonly need: (from: number, to: number) => void
   readonly retry: () => void
-  /** index 前后已经连着取到的那一段，以及它从哪里开始 */
+  /** The unbroken run already fetched around index, and where it starts */
   readonly run: (index: number) => { readonly start: number; readonly items: ReadonlyArray<A> }
 }
 
@@ -30,11 +30,11 @@ export const paged = <A, E, R>(
   const flying = new Set<number>()
   let range: readonly [number, number] = [0, 1]
 
-  // 每空出一个名额，才看此刻最想要哪一页；早先想要、现在已经滚走的就不取了
+  // Each time a slot frees up, pick the page wanted most right now; pages wanted earlier but scrolled away are never fetched
   const pump = () => {
     const last = Math.ceil((total() ?? 1) / size), [from, to] = range
     const first = Math.floor(from / size), end = Math.ceil(to / size)
-    // 不知道总数时先要第一页；知道了就先要看得见的，再要前后各一页
+    // While the total is unknown, get the first page; after that, visible pages first, then one on either side
     const wanted = total() === undefined ? [0] : [...Array.from({ length: Math.max(0, end - first) }, (_, i) => first + i), end, first - 1]
     for (const page of wanted) {
       if (flying.size >= parallel) return
@@ -48,7 +48,7 @@ export const paged = <A, E, R>(
           pages.update((old) => { const next = [...old]; next[page] = got.items; return next })
           pump()
         },
-        // 不自己重试：滚动或点「重试」会再来，服务器不通时不会一直撞
+        // No retry of its own: scrolling or pressing Retry asks again, so a server that is down is not hammered
         onFailure: (e) => { flying.delete(page); error.set(e) },
       }))
     }

@@ -1,4 +1,4 @@
-// JS 和原生之间的桥：实现 src/native.ts 里声明的 Bridge。
+// The bridge between JS and native: implements the Bridge declared in src/native.ts.
 
 import Foundation
 import JavaScriptCore
@@ -8,14 +8,14 @@ import AppKit
 import UIKit
 #endif
 
-/// 图片和声音由系统自己去取；取之前来问要带什么请求头。只在主线程用
+/// The system fetches images and audio by itself; it asks here first which request headers to send. Main thread only
 enum Dress { static var headers: (String) -> [String: String] = { _ in [:] } }
 
 final class Bridge {
   let root = Root()
-  /// 可选的第二个根，给侧边栏用
+  /// Optional second root, for the sidebar
   let sidebar = Root()
-  /// 可选的第三个根，盖在最前面
+  /// Optional third root, in front of everything
   let front = Root()
   private let context = JSContext()!
   private var timers: [Int: Timer] = [:]
@@ -23,14 +23,14 @@ final class Bridge {
   private let web = Web()
   private let path = NetworkWatch()
   private var quitting: JSValue?
-  /// App 自己加的控件：类型名 → 怎么造
+  /// Controls the app adds itself: type name → how to make one
   var controls: [String: () -> Control] = [:]
 
-  /// extend：App 自己再加几个函数给 JS 用
+  /// extend: lets the app add a few functions of its own for JS
   func start(script: URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) throws {
-    context.isInspectable = true // Safari 的开发菜单可以连上来调试
+    context.isInspectable = true // Safari's Develop menu can connect for debugging
     context.exceptionHandler = { _, error in
-      print("JS 异常: \(error?.toString() ?? "?")\n\(error?.objectForKeyedSubscript("stack")?.toString() ?? "")")
+      print("JS exception: \(error?.toString() ?? "?")\n\(error?.objectForKeyedSubscript("stack")?.toString() ?? "")")
     }
     let native = JSValue(newObjectIn: context)!
     func expose(_ name: String, _ block: Any) { native.setObject(block, forKeyedSubscript: name as NSString) }
@@ -58,7 +58,7 @@ final class Bridge {
         #if os(macOS)
         made = made ?? macControl(type)
         #endif
-        guard let made else { fatalError("原生端不认识控件 \(type)") }
+        guard let made else { fatalError("native does not know the control \(type)") }
         view = made
       }
       view.flex.type = type
@@ -104,7 +104,7 @@ final class Bridge {
         callback.call(withArguments: [])
       }
       timers[id] = timer
-      RunLoop.main.add(timer, forMode: .common) // 滚动和拖动窗口时也照常走
+      RunLoop.main.add(timer, forMode: .common) // Keeps going while scrolling or dragging the window
       return id
     }
     let clearTimer: @convention(block) (Int) -> Void = { [unowned self] id in timers.removeValue(forKey: id)?.invalidate() }
@@ -184,7 +184,7 @@ final class Bridge {
     context.evaluateScript(try String(contentsOf: script, encoding: .utf8), withSourceURL: script)
   }
 
-  /// 退出前让 JS 收尾（关掉所有 Scope），最多等一会儿。
+  /// Lets JS wrap up before quitting (closing every Scope), waiting only so long.
   func quit(_ done: @escaping () -> Void) {
     var called = false
     let finish = { if !called { called = true; Disk.shared.flush(); Databases.shared.flush(); done() } }
@@ -194,7 +194,7 @@ final class Bridge {
     RunLoop.main.add(timer, forMode: .common)
   }
 
-  /// 返回这次改动会不会影响布局。
+  /// Returns whether this change affects layout.
   private func apply(_ view: Control, _ key: String, _ value: JSValue) -> Bool {
     let flex = view.flex
     if key.hasPrefix("on") {
@@ -238,7 +238,7 @@ final class Bridge {
       return false
     default:
       if let name = raw as? String, name == "accent" || (key == "kind" && ["primary", "plain"].contains(name)) { flex.tints[key] = name } else { flex.tints[key] = nil }
-      if !view.set(key, raw) { print("原生端不认识属性 \(key)（\(type(of: view))）") }
+      if !view.set(key, raw) { print("native does not know the property \(key) (\(type(of: view)))") }
       return ["text", "size", "weight", "lines", "symbol", "kind", "offset", "reveal", "sideways", "options"].contains(key)
     }
     return true

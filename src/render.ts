@@ -1,26 +1,26 @@
-// 渲染层：组件是只执行一次的 Effect，产出一个节点。这里不知道平台是什么，
-// 只通过 Host 的几个操作干活。DOM、AppKit、UIKit 各实现一份 Host。
+// Rendering layer: a component is an Effect that runs once and produces a node. Nothing here knows the platform;
+// it works only through the few operations of Host. DOM, AppKit and UIKit each implement one.
 
 import { Context, Effect, Exit, Scope } from "effect"
 import { forker, forkWith, watch } from "./core"
 import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal"
 
-// ---- 宿主接口：接一个新平台，只需要实现这些 ----
+// ---- Host interface: this is all a new platform has to implement ----
 
 export interface HostOps {
-  /** 创建平台控件，比如 "column"、"button"。 */
+  /** Creates a platform control, such as "column" or "button". */
   create(type: string): unknown
-  /** 设置属性；on 开头的是事件，值是回调函数。 */
+  /** Sets a property; names starting with "on" are events, and their value is a callback. */
   set(node: any, key: string, value: unknown): void
-  /** 插到 before 之前，省略则放到末尾。节点已经在树里时就是移动。 */
+  /** Inserts ahead of before, or at the end if it is left out. A node already in the tree is moved. */
   insert(parent: any, child: any, before?: any): void
-  /** 永久移除（移动不会走到这里）。 */
+  /** Removes for good (a move never gets here). */
   remove(node: any): void
 }
-/** 组件依赖它才能渲染；由各平台提供。 */
+/** A component needs it to render; each platform provides one. */
 export class Host extends Context.Service<Host, HostOps>()("enso/Host") {}
 
-// ---- 逻辑树：没有 host 的节点是片段，平台看不见它 ----
+// ---- Logical tree: a node without a host is a fragment, invisible to the platform ----
 
 export class UINode<N = unknown> {
   parent?: UINode
@@ -41,7 +41,7 @@ const unlink = (node: UINode) => {
   node.parent = node.prev = node.next = undefined
 }
 
-/** 这棵子树最外层的平台节点。 */
+/** The outermost platform nodes of this subtree. */
 const eachHost = (node: UINode, f: (host: unknown) => void): void => {
   if (node.host !== undefined) return f(node.host)
   for (let c = node.first; c; c = c.next) eachHost(c, f)
@@ -75,7 +75,7 @@ const insert = (ops: HostOps, parent: UINode, child: UINode, before?: UINode) =>
 
   let owner: UINode | undefined = parent
   while (owner && owner.host === undefined) owner = owner.parent
-  if (!owner) return // 还没接到树上，等祖先插入时一起放进去
+  if (!owner) return // Not attached yet; goes in together with its ancestor
   const target = owner.host
   const anchor = hostAfter(child)
   eachHost(child, (host) => ops.insert(target, host, anchor))
@@ -86,7 +86,7 @@ const remove = (ops: HostOps, node: UINode) => {
   unlink(node)
 }
 
-// ---- 元素 ----
+// ---- Elements ----
 
 export type View<E = never, R = never> = Effect.Effect<UINode, E, R | Host | Scope.Scope>
 export type Child = UINode | Effect.Effect<UINode<any>, any, any>
@@ -99,7 +99,7 @@ export type HandlerNeeds<P> = {
 
 const isEvent = (key: string) => key.startsWith("on") && key.length > 2
 
-/** 所有元素的共同实现。属性写成函数就是响应式的，变化时只更新那一个属性。 */
+/** What all elements share. A property written as a function is reactive: a change updates that one property only. */
 export const element = (
   ops: HostOps,
   context: Context.Context<any>,
@@ -138,16 +138,16 @@ export const element = (
     return Effect.succeed(node)
   }
 
-  // 一个元素的所有绑定共用一个清理函数，而且先注册再绑定，中途出错也不会泄漏
+  // All bindings of an element share one cleanup, registered before binding, so a failure halfway leaks nothing
   const dynamic = Object.entries(props).some(([k, v]) => typeof v === "function" && !isEvent(k))
   if (!dynamic) return build()
   const stopAll = Effect.sync(() => { for (const stop of stops) stop() })
   return Effect.flatMap(Scope.addFinalizer(scope, stopAll), build)
 }
 
-// ---- 动态结构 ----
+// ---- Dynamic structure ----
 
-/** 最长递增子序列，返回其中元素的下标。 */
+/** Longest increasing subsequence; returns the indices of its elements. */
 const increasing = (xs: ReadonlyArray<number>): Set<number> => {
   const tails: number[] = []
   const previous: number[] = []
@@ -167,7 +167,7 @@ const increasing = (xs: ReadonlyArray<number>): Set<number> => {
   return out
 }
 
-/** 列表：每一行有自己的 Scope，按 key 复用；行被移除，它的 Scope 就关闭。 */
+/** List: every row has its own Scope and is reused by key; when a row is removed, its Scope closes. */
 export const each = <A, R = never>(
   list: Read<ReadonlyArray<A>>,
   key: (item: A) => unknown,
@@ -193,7 +193,7 @@ export const each = <A, R = never>(
         fork(Scope.close(row.scope, Exit.void))
       }
 
-      // 相对顺序没变的行原地不动，只搬其余的
+      // Rows whose relative order did not change stay put; only the rest move
       const kept = [...next.keys()].filter((k) => before.has(k))
       const still = increasing(kept.map((k) => before.get(k)!))
       const moved = new Set(kept.filter((_, i) => !still.has(i)))
@@ -205,16 +205,16 @@ export const each = <A, R = never>(
         if (row) {
           row.item.set(value)
           if (moved.has(k)) insert(ops, fragment, row.node, after)
-          rows.delete(k) // 重新插入，让 Map 的顺序和界面一致
+          rows.delete(k) // Reinsert, so the Map's order matches the screen
         } else {
           const { item, node, scope } = (row = {
             item: signal(value),
-            // 一起收尾，谁也不等谁：有一个还没停下，别的也不会接着改已经拿走的界面
+            // Finish them together, none waiting for another: while one is still stopping, the others must not go on changing UI that is already gone
             scope: Scope.forkUnsafe(parent, "parallel"),
             node: new UINode(),
           })
           insert(ops, fragment, node, after)
-          // 异步的行先占位，准备好了再填进去
+          // An async row takes its place first and is filled in when ready
           fork(Effect.map(view(item), (content) => insert(ops, node, content)), scope)
         }
         rows.set(k, row)
@@ -224,7 +224,7 @@ export const each = <A, R = never>(
     return fragment
   })
 
-/** 条件渲染：就是一个只有一行、以条件为 key 的列表。 */
+/** Conditional rendering: a list of a single row, keyed by the condition. */
 export const when = <R = never, R2 = never>(
   condition: Read<unknown>,
   yes: () => View<never, R>,
@@ -233,8 +233,8 @@ export const when = <R = never, R2 = never>(
   each<boolean, R | R2>(() => [Boolean(condition())], (on) => on, (on) => (on() ? yes() : no()))
 
 /**
- * 用一套服务渲染界面。服务换了（比如换了账号）就整个重来；没有服务时显示 otherwise。
- * 服务里要是夹带着别处的 Scope，不用它：界面里的东西得跟着自己的组件走。
+ * Renders UI with a set of services. When they change (say, another account), it starts over; without services it shows otherwise.
+ * A Scope that came along inside the services is not used: things on screen must live and die with their own component.
  */
 export const within = <S, R = never, R2 = never>(
   services: Read<Context.Context<S> | undefined>,
@@ -243,7 +243,7 @@ export const within = <S, R = never, R2 = never>(
 ): View<never, Exclude<R, S> | R2> =>
   each<Context.Context<S> | undefined, any>(() => [services()], (s) => s, (s) => { const given = s(); return given ? Effect.provideContext(view, Context.omit(Scope.Scope)(given as Context.Context<S | Scope.Scope>)) : otherwise() })
 
-/** 挂到平台的容器上；外层 Scope 关闭时移除。 */
+/** Mounts into a platform container; removed when the outer Scope closes. */
 export const mount = <E, R>(view: View<E, R>, root: unknown): Effect.Effect<void, E, R | Host | Scope.Scope> =>
   Effect.gen(function* () {
     const ops = yield* Host

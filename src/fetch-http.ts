@@ -1,4 +1,4 @@
-// 用 fetch 实现的网络请求：网页端和测试用。
+// HTTP on top of fetch: for the web and for tests.
 import { Effect, Layer } from "effect"
 import { Http, HttpFailure } from "./system"
 

@@ -1,6 +1,6 @@
 #!/bin/sh
-# 把任务清单编成原生 App。用法：example/build.sh mac | mac-test | ios
-# mac-test 编完就跑：像用户一样操作真实控件，有一条不通过就失败。
+# Builds the task list as a native app. Usage: example/build.sh mac | mac-test | ios
+# mac-test also runs it: operates real controls like a user, and fails if any check does.
 set -e
 cd "$(dirname "$0")"
 npx tsc -p ..
@@ -12,7 +12,7 @@ case $target in
   mac)      sdk=macosx; triple=arm64-apple-macos14.0 ;;
   mac-test) sdk=macosx; triple=arm64-apple-macos14.0; flags="$flags -D SELFTEST" ;;
   ios)      sdk=iphonesimulator; triple=arm64-apple-ios17.0-simulator ;;
-  *) echo "用法：$0 mac | mac-test | ios"; exit 1 ;;
+  *) echo "Usage: $0 mac | mac-test | ios"; exit 1 ;;
 esac
 
 app=build/$target/Enso.app
@@ -26,12 +26,12 @@ cat > "$plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
 <key>CFBundleIdentifier</key><string>dev.enso.example.$target</string>
-<key>CFBundleName</key><string>任务</string>
+<key>CFBundleName</key><string>Tasks</string>
 <key>CFBundleExecutable</key><string>Enso</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
-<key>CFBundleDevelopmentRegion</key><string>zh-Hans</string>
+<key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UILaunchScreen</key><dict/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
@@ -40,4 +40,4 @@ P
 xcrun --sdk $sdk swiftc $flags -target $triple -o "$bin/Enso" ../native/*.swift main.swift SelfTest.swift
 codesign --force --sign - "$app" 2>/dev/null
 echo "example/$app"
-[ "$target" != mac-test ] || SHOTS=$PWD/build "$bin/Enso" | awk '{ print } /^失败/ { bad = 1 } /^通过/ { good++ } END { exit bad || !good }'
+[ "$target" != mac-test ] || SHOTS=$PWD/build "$bin/Enso" | awk '{ print } /^FAIL/ { bad = 1 } /^pass/ { good++ } END { exit bad || !good }'

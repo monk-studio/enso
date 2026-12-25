@@ -1,22 +1,22 @@
-// 真 App 版的 Driver：启动测试版 App，用一行一条的 JSON 跟它对话（见 native/Driver.swift）。
+// Driver for the real app: starts the test build and talks to it in JSON, one message per line (see native/Driver.swift).
 
 import { type Driver, flatten, type Node } from "./testing"
 
 export interface NativeDriver extends Driver {
-  /** pane：拍最前面的弹窗，而不是主窗口 */
+  /** pane: capture the frontmost dialog instead of the main window */
   shot(path: string, pane?: boolean): Promise<void>
-  /** 把鼠标放在窗口里的这个位置，之后不动 */
+  /** Puts the mouse at this point in the window and leaves it there */
   point(x: number, y: number): Promise<void>
-  /** 像人一样逐个按键输入，\r 是回车 */
+  /** Types key by key like a person; \r is Return */
   keys(id: string, text: string): Promise<void>
-  /** 控件树里没有的样子：放大了多少、图标的颜色、动图播了几帧、进度条有多粗、有几个动画在跑 */
-  look(id: string): Promise<{ readonly scale: number; readonly moving: number; readonly tint?: string; readonly frames?: number; /** 图是不是屏幕自己的颜色格式；不是的话滚动时要在主线程上换 */ readonly suited?: boolean; readonly thick?: number }>
-  /** App 自己登记的检查项，比如声音设备的真实状态 */
+  /** Looks that the control tree does not show: how far it is scaled, the icon's color, how many frames an animated image has played, how thick the progress bar is, how many animations are running */
+  look(id: string): Promise<{ readonly scale: number; readonly moving: number; readonly tint?: string; readonly frames?: number; /** Whether the image is in the screen's own color format; if not, scrolling has to convert it on the main thread */ readonly suited?: boolean; readonly thick?: number }>
+  /** Checks the app registered itself, such as the real state of its audio device */
   ask(name: string): Promise<any>
-  /** 正常退出，走完收尾 */
+  /** Quits normally, running all the cleanup */
   quit(): Promise<void>
   scrollBench(id: string, frames: number, step: number): Promise<{ work: number[]; gaps: number[]; refresh: number }>
-  /** App 打印的日志；JS 异常和布局警告都在这里 */
+  /** What the app printed; JS exceptions and layout warnings all end up here */
   readonly logs: string[]
 }
 
@@ -39,7 +39,7 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
         else call?.resolve(value)
       }
     }
-    for (const call of waiting.values()) call.reject(new Error(`App 退出了。日志：${logs.join("\n")}`))
+    for (const call of waiting.values()) call.reject(new Error(`App exited. Log: ${logs.join("\n")}`))
   })()
 
   let seq = 0
@@ -51,10 +51,10 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
     })
   return {
     logs,
-    // 每次看控件树都顺便看有没有字被切掉：弹窗开一下就关的，最后再查就晚了
+    // Every look at the control tree also checks for clipped text: for a dialog that opens and closes again, checking at the end is too late
     tree: async () => {
       const tree = await send<Node>("tree")
-      for (const node of flatten(tree)) if (node.cut) { const line = `字被切掉了：${node.id ?? node.text}`; if (!logs.includes(line)) logs.push(line) }
+      for (const node of flatten(tree)) if (node.cut) { const line = `text is clipped: ${node.id ?? node.text}`; if (!logs.includes(line)) logs.push(line) }
       return tree
     },
     press: (id) => send("press", { id }),

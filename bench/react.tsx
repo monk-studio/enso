@@ -3,7 +3,7 @@ import { flushSync } from "react-dom"
 import { createRoot } from "react-dom/client"
 import type { Row, Subject } from "./data"
 
-// 按 React 的最佳写法：行用 memo，回调稳定，拖拽状态放在叶子组件里。
+// Written the way React does best: memoized rows, stable callbacks, drag state in a leaf component.
 const RowView = memo(({ row, selected, onSelect }: { row: Row; selected: boolean; onSelect: (id: number) => void }) => (
   <tr className={selected ? "on" : ""}>
     <td>{row.id}</td>

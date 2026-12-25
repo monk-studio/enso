@@ -1,4 +1,4 @@
-// macOS 专属控件。用到它们的组件会带上 Mac 依赖，拿去编网页或 iOS 会报类型错误。
+// Controls only macOS has. A component that uses them carries the Mac dependency, so building it for the web or iOS is a type error.
 
 import { Context, Effect, type Scope, Stream } from "effect"
 import { changes, memo, watch } from "./core"
@@ -17,68 +17,68 @@ type Built<P, C extends ReadonlyArray<unknown> = []> = Effect.Effect<
 
 const make = (type: string) => ({ menu, ...props }: Record<string, any>, ...children: ReadonlyArray<Child>): any =>
   Effect.contextWith((context: Context.Context<any>) =>
-    // 菜单不是响应式的属性，包一层，免得被当成信号去订阅
+    // A menu is not a reactive property; wrap it, so it is not taken for a signal and subscribed to
     element(Context.get(context, Mac) as HostOps, context, type, menu ? { ...props, menu: { open: menu } } : props, children))
 
 export interface MenuItem {
-  /** "-" 是分隔线 */
+  /** "-" is a separator */
   readonly title: string
   readonly onSelect?: () => void
   readonly symbol?: string
   readonly checked?: boolean
   readonly enabled?: boolean
-  /** 子菜单 */
+  /** Submenu */
   readonly items?: ReadonlyArray<MenuItem>
 }
 export const divider: MenuItem = { title: "-" }
-/** 每次点开时才算，所以总是最新的，平时一点开销都没有 */
+/** Computed each time it opens, so it is always current and costs nothing otherwise */
 export type Menu = () => ReadonlyArray<MenuItem>
 export interface PanelProps extends BoxProps {
-  /** 隐藏时不参与布局，但内容和滚动位置都保留 */
+  /** Takes no part in layout while hidden, but keeps its content and scroll position */
   readonly visible?: Value<boolean>
-  /** false 就变淡，点了也没用 */
+  /** false fades it, and clicks do nothing */
   readonly enabled?: Value<boolean>
-  /** 给读屏软件用的名字 */
+  /** Name for screen readers */
   readonly label?: Value<string>
-  /** 几个里选中了这个；读屏软件会念出来 */
+  /** The chosen one among several; screen readers announce it */
   readonly selected?: Value<boolean>
   readonly onPress?: Handler<void>
-  /** 只给了它，就要双击才算数 */
+  /** If this is all it has, it takes a double click */
   readonly onDoublePress?: Handler<void>
   readonly onHover?: Handler<boolean>
-  /** 内容从工具栏下面开始 */
+  /** Content starts below the toolbar */
   readonly belowToolbar?: Value<boolean>
-  /** 右键菜单 */
+  /** Context menu */
   readonly menu?: Menu
-  /** 空白处也挡住点击，不让后面的东西被点到 */
+  /** Blocks clicks in empty areas too, so nothing behind can be hit */
   readonly solid?: boolean
-  /** 自己有多大；一开始和每次变化时 */
+  /** Its own size, at the start and on every change */
   readonly onResize?: Handler<{ readonly width: number; readonly height: number }>
-  /** 放进正在显示的界面、又从那里拿走时：淡入淡出，或者从右边滑进滑出。只是画面，位置和内容立刻就是最终的 */
+  /** When added to or taken from UI already on screen: fade, or slide in and out from the right. Only the picture moves; position and content are final at once */
   readonly transition?: "fade" | "trailing"
-  /** 位置变了、大小没变时滑过去，最远滑这么多；再远就直接到位 */
+  /** Slides when its position changes but its size does not, up to this distance; any further and it jumps straight there */
   readonly glide?: Value<number>
-  /** 垫在内容下面的渐变，从上到下；at 是 0 到 1 */
+  /** A gradient behind the content, top to bottom; at runs from 0 to 1 */
   readonly gradient?: ReadonlyArray<{ readonly at: number; readonly color: Color }>
-  /** 横排放不下时，差的宽度由给了 shrink 的几个分担；不给就不缩 */
+  /** When a row is too narrow, the ones with shrink share the shortfall; without it, nothing shrinks */
   readonly shrink?: number
 }
 type Panel = <const P extends PanelProps, C extends ReadonlyArray<Child>>(props: P, ...children: C) => Built<P, C>
-/** 可以点击、悬停、右键的容器 */
+/** A container that can be clicked, hovered and right-clicked */
 export const panel: Panel = make("column")
 export const bar: Panel = make("row")
-/** 孩子层层叠放，各自占满 */
+/** Children are stacked, each filling the whole area */
 export const overlay: Panel = make("overlay")
-/** 系统的液态玻璃 */
+/** The system's Liquid Glass */
 export const glass: Panel = make("glass")
 
 export interface ImageProps {
-  /** 没有图片时用哪个图标代替；大小和颜色用 size、color */
+  /** Icon to use when there is no image; its size and color come from size and color */
   readonly fallback?: Value<string>
   readonly id?: Value<string>
-  /** 高 = 宽 × aspect */
+  /** height = width × aspect */
   readonly aspect?: number
-  /** "symbol:play.fill" 是系统图标，"https://…" 是网络图片，"cover:…" 是示例封面 */
+  /** "symbol:play.fill" is a system icon, "https://…" an image from the web, "cover:…" a sample cover */
   readonly source: Value<string>
   readonly width?: Value<number>
   readonly height?: Value<number>
@@ -86,137 +86,137 @@ export interface ImageProps {
   readonly color?: Value<Color>
   readonly radius?: number
   readonly opacity?: Value<number>
-  /** 模糊成一片颜色，当背景用 */
+  /** Blurs into a wash of color, for use as a background */
   readonly blur?: boolean
-  /** 动图就让它动起来；平时只显示第一帧 */
+  /** Lets an animated image play; otherwise only its first frame shows */
   readonly animated?: boolean
 }
 export const image = <P extends ImageProps>(props: P): Built<P> => make("image")(props)
 
-/** 只有图标的按钮；label 给读屏软件和悬停提示用。给了 menu，点下去就是打开菜单 */
+/** A button with only an icon; label is for screen readers and the tooltip. With menu, clicking it opens the menu */
 export const iconButton = <P extends { id?: Value<string>; visible?: Value<boolean>; enabled?: Value<boolean>; symbol: Value<string>; label: Value<string>; size?: number; width?: number; height?: number; color?: Value<Color>; onPress?: Handler<void>; menu?: Menu }>(
   props: P,
 ): Built<P> => make("icon-button")(props)
 
-/** 忙着的小圈。给了 value（0 到 1）就是一根走着的进度条 */
+/** A small busy spinner. With value (0 to 1) it is a progress bar instead */
 export const progress = (props: { readonly id?: string; readonly label: Value<string>; readonly value?: Value<number>; readonly width?: number }): Built<typeof props> => make("progress")(props)
-/** App 自己在原生端加的控件，名字对应 Bridge.controls 里的 */
+/** Controls the app adds on the native side; the name is the one in Bridge.controls */
 export const custom = (type: string) => <P extends { readonly id?: string; readonly label: string; readonly [key: string]: unknown }>(props: P): Built<P> => make(type)(props)
 
-/** 松手才是 onChange；拖着的时候 onSlide 随时报告到了哪里，松手后是 null。look 是 "bar" 就是没有把手的一条 */
+/** onChange fires only on release; while dragging, onSlide reports the position, and null after release. look "bar" is a bar without a thumb */
 export const slider = <P extends { id?: string; value: Value<number>; max: Value<number>; label: string; look?: "bar"; height?: number; grow?: number; width?: number; onChange: Handler<number>; onSlide?: Handler<number | null> }>(
   props: P,
 ): Built<P> => make("slider")(props)
 
-/** 单行文字，放不下就省略。列表格子里用它，测量很便宜。 */
+/** One line of text, cut short with an ellipsis if it does not fit. Cheap to measure, so use it in list cells. */
 export const line = <P extends { id?: Value<string>; visible?: Value<boolean>; text: Value<string>; size?: number; weight?: "regular" | "semibold" | "bold"; color?: Value<Color>; grow?: number; shrink?: number; width?: number; height?: number }>(
   props: P,
 ): Built<P> => make("text")({ lines: 1, ...props })
 
-/** 没有边框的大输入框，整块界面就围着它转的那种 */
+/** A large input without a border, for UI that is all about that one field */
 export const field = <P extends { id: string; value: Value<string>; placeholder: string; size: number; height?: number; onInput: Handler<string>; onSubmit?: Handler<void> }>(props: P): Built<P> => make("input")({ ...props, look: "plain" })
 
-/** 逐字亮起来的文字：前 lit 个字（UTF-16）是亮的，后面的暗着；变的时候淡过去 */
+/** Text that lights up bit by bit: the first lit characters (UTF-16) are bright, the rest dim; changes fade over */
 export const karaoke = <P extends { id?: Value<string>; text: Value<string>; lit: Value<number>; size?: number; weight?: "regular" | "semibold" | "bold" }>(props: P): Built<P> => make("text")(props)
 
-/** 下拉选择 */
+/** Dropdown */
 export const select = <P extends { id?: string; enabled?: Value<boolean>; label: string; value: Value<string>; options: Value<ReadonlyArray<{ readonly value: string; readonly title: string }>>; width?: number; onChange: Handler<string> }>(
   props: P,
 ): Built<P> => make("select")(props)
 
 /**
- * 画在别处的一块。sheet 从窗口顶上落下来，关掉之前后面的都点不了；window 是单独的窗口；mini 是一直浮在最前面的小窗口，它开着时主窗口就收起来。
- * 高度跟着内容走。用户要关（Esc、关闭按钮）时只是告诉 onClose，关不关由这边决定。
+ * Something drawn elsewhere. sheet drops from the top of the window and blocks everything behind it until closed; window is a separate window; mini is a small window that always floats in front, and the main window is put away while it is open.
+ * The height follows the content. When the user wants to close it (Esc, close button), onClose is told, and whether it closes is decided here.
  */
 type Paned = <const P extends BoxProps & {
   readonly kind: "sheet" | "window" | "mini"; readonly title: Value<string>; readonly width: number; readonly onClose: Handler<void>
 }, C extends ReadonlyArray<Child>>(props: P, ...children: C) => Built<P, C>
 export const pane: Paned = make("pane")
 
-/** 工具栏上的一个按钮：点下去做一件事，或者打开菜单 */
+/** A button in the toolbar: clicking it does one thing, or opens a menu */
 export type ToolbarAction = { readonly id: string; readonly symbol: string; readonly label: string } & ({ readonly menu: Menu } | { readonly onPress: () => void })
-/** 菜单栏里的一条命令。key 写成菜单上看到的样子："⌥⌘←"、"⌘K"、"Space"。
- * front：主窗口关着的话，先叫出来。through：有弹窗盖着主窗口时也能用；不写的那时候是灰的 */
+/** A command in the menu bar. Write key the way menus show it: "⌥⌘←", "⌘K", "Space".
+ * front: brings up the main window first if it is closed. through: usable even while a dialog covers the main window; without it, the command is grayed out then */
 export interface Command { readonly title: string; readonly command: string; readonly key?: string; readonly front?: boolean; readonly through?: boolean }
-/** 菜单栏里的一个菜单，"-" 是分隔线。name 不随语言变；和系统本来就有的（"Finer"、"Edit"、"Window"）同名，就加在它最前面 */
+/** A menu in the menu bar; "-" is a separator. name does not change with the language; if it matches one the system already has (the app's name, "Edit", "Window"), the items go at the top of that one */
 export interface MenuBar { readonly name: string; readonly title: string; readonly items: ReadonlyArray<Command | "-"> }
-/** 窗口标题栏、工具栏和菜单栏 */
+/** Window title bar, toolbar and menu bar */
 export const chrome = <P extends {
   title: Value<string>; subtitle?: Value<string>
   canGoBack: Value<boolean>; canGoForward: Value<boolean>
   onBack: Handler<void>; onForward: Handler<void>
   query: Value<string>; hint?: Value<string>
   actions?: Value<ReadonlyArray<ToolbarAction>>
-  /** 只留窗口的三个圆点，给铺满窗口的内容让位 */
+  /** Keeps only the three window buttons, making room for content that fills the window */
   bare?: Value<boolean>
   menus?: ReadonlyArray<MenuBar>
-  /** 强调色："red" 这样的系统颜色，或者 "#RRGGBB"；随时能换 */
+  /** Accent color: a system color such as "red", or "#RRGGBB"; it can change at any time */
   accent?: Value<string>
-  /** 菜单栏里的命令；按 Esc 是 "escape"。"find"（去搜索框）窗口自己也会照做 */
+  /** A command from the menu bar; Esc is "escape". The window also carries out "find" (go to the search field) itself */
   onSearch: Handler<string>; onCommand: Handler<string>
-  /** Dock 图标的右键菜单 */
+  /** Context menu of the Dock icon */
   dock?: Menu
 }>({ dock, ...props }: P): Built<P> => make("chrome")({ ...props, menu: dock })
 
-/** 可视区域。x、y 是滚到了哪里；top 是顶上被工具栏盖住的高度，停在最顶端时 y = -top */
+/** Visible area. x and y are the scroll position; top is the height the toolbar covers, so at the very top y = -top */
 interface Viewport { readonly x: number; readonly y: number; readonly top: number; readonly width: number; readonly height: number }
-/** 按住拖动时的鼠标位置，从可视区域的上边缘算起 */
+/** Mouse position while dragging, measured from the top edge of the visible area */
 export interface Drag { readonly phase: "begin" | "move" | "end" | "cancel"; readonly y: number }
 type Scrolls = <const P extends PanelProps & {
   onViewport?: Handler<Viewport>
-  /** 滚到这里；smooth 是平滑地滚过去 */
+  /** Scrolls here; smooth scrolls there gradually */
   offset?: Read<{ readonly y: number; readonly smooth?: boolean } | undefined>
-  /** 不要滚动条 */
+  /** No scroll bar */
   bare?: Value<boolean>
-  /** 横着滚。竖着的滚动手势会让给外面 */
+  /** Scrolls sideways. Vertical scroll gestures are left to whatever is outside */
   sideways?: boolean
-  /** 把里面这个标识的控件平滑地滚到正中间；换一个对象就再滚一次 */
+  /** Smoothly scrolls the control with this identifier to the very middle; a new object scrolls again */
   reveal?: Read<{ readonly id: string } | undefined>
-  /** 用户自己动手滚了 */
+  /** The user scrolled by hand */
   onBrowse?: Handler<void>
 }, C extends ReadonlyArray<Child>>(props: P, ...children: C) => Built<P, C>
 export const viewport: Scrolls = make("scroll")
 const free: any = make("free")
 const cell: any = make("column")
 
-/** 一长串东西。没取到的位置是 undefined；need 告诉来源现在要看哪一段。分页列表（Paged）直接就能用。 */
+/** A long run of things. Positions not fetched yet are undefined; need tells the source which range is wanted now. A paged list (Paged) works as is. */
 export interface Rows<A> {
   readonly total: Read<number | undefined>
   readonly at: (index: number) => A | undefined
   readonly need?: (from: number, to: number) => void
-  /** 说的是哪回事。换了一回事（换排序、换搜索词），就从头看起 */
+  /** What this is about. When that changes (another sort order, another search), the list starts from the top again */
   readonly topic?: string
 }
-/** 每一项的身份。给了它，列表变化时正在看的那一行留在原处；再给 onMove 就能拖动排序。只支持单列。 */
+/** Identity of each item. With it, the row being looked at stays where it is when the list changes; add onMove and rows can be dragged to reorder. Single column only. */
 export interface Keyed<A> {
   readonly of: (item: A) => number
-  /** 现在排第几；不在列表里就是负数 */
+  /** Its current position; negative if it is not in the list */
   readonly find: (key: number) => number
-  /** 挪到 before 的前面；不给就是最后 */
+  /** Moves it ahead of before, or to the end if that is missing */
   readonly onMove?: (key: number, before: number | undefined) => void
 }
-/** 滚到第几项：停在最上面，或者正中间。换一个对象就再滚一次 */
+/** Which item to scroll to: at the very top, or in the very middle. A new object scrolls again */
 export interface Jump { readonly index: number; readonly at: "top" | "middle"; readonly smooth?: boolean }
 export const rowsOf = <A>(items: Read<ReadonlyArray<A>>): Rows<A> => ({ total: () => items().length, at: (i) => items()[i] })
 
 /**
- * 虚拟网格：不管数据有多少，只存在屏幕上看得见的那些格子。
- * 滚出去的格子换个下标继续用，信号只更新变了的那几个属性。
+ * Virtual grid: however much data there is, only the cells visible on screen exist.
+ * A cell that scrolls out is reused under another index, and signals update only the properties that changed.
  */
 export const virtual = <A, R = never, R2 = never>(
   options: Omit<GridOptions, "header" | "footer" | "right"> & {
     readonly id?: string
     readonly rows: Read<Rows<A> | undefined>
     readonly header?: { readonly height: Value<number>; readonly view: View<never, R2> }
-    /** 接在最后一行后面 */
+    /** Follows the last row */
     readonly tail?: { readonly height: Read<number>; readonly view: View<never, R2> }
-    /** 上面那两块左右顶到边，自己留边距 */
+    /** The two blocks above run to both edges and set their own margins */
     readonly bleed?: boolean
-    /** 底部留白，给悬浮的播放条让位 */
+    /** Space at the bottom, making room for a floating player bar */
     readonly bottom?: Read<number>
     readonly keyed?: Keyed<A>
     readonly jump?: Read<Jump | undefined>
-    /** 右边再多留这么宽，给压在上面的东西让位；bare 是不要滚动条 */
+    /** Leaves this much extra on the right, for whatever sits on top; bare means no scroll bar */
     readonly right?: Read<number>
     readonly bare?: Read<boolean>
   },
@@ -231,14 +231,14 @@ export const virtual = <A, R = never, R2 = never>(
     const layout = yield* memo(() => grid(width(), count(), { ...options, right: options.right?.(), header: top(), footer: bottom() + (tail?.height() ?? 0) }))
     const start = yield* memo(() => layout().range(port().y, port().height)[0])
     const end = yield* memo(() => layout().range(port().y, port().height)[1])
-    /** 主动滚到某处。先当作已经滚到了，这样该出现的格子和滚动在同一帧到位；滚过头时平台会报来实际位置 */
+    /** Scrolling on request. Treat it as already there, so the cells that should appear arrive in the same frame as the scroll; if it went too far, the platform reports the actual position */
     const offset = signal<{ readonly y: number; readonly smooth?: boolean } | undefined>(undefined)
     const scrollTo = (y: number) => { offset.set({ y }); port.set({ ...port(), y }) }
 
-    // ---- 拖动排序：手里拿着哪一项、鼠标在哪；其余都是算出来的 ----
+    // ---- Drag to reorder: which item is held and where the mouse is; everything else is computed ----
     const held = signal<{ readonly key: number; readonly item: A; readonly y: number; readonly grip: number } | undefined>(undefined)
     const from = computed(() => { const h = held(); return h ? keyed!.find(h.key) : -1 })
-    /** 手里那一项的上边缘，不会拖出列表 */
+    /** Top edge of the held item, which never leaves the list */
     const floating = computed(() => { const h = held(), g = layout(); return h ? Math.max(g.rect(0).y, Math.min(g.rect(count() - 1).y, port().y + h.y - h.grip)) : 0 })
     const to = computed(() => (from() < 0 ? -1 : Math.round(layout().slot(floating()))))
     const drag = (index: number, { phase, y }: Drag) => {
@@ -256,13 +256,13 @@ export const virtual = <A, R = never, R2 = never>(
     const liftedFrom = yield* memo(from), liftedTo = yield* memo(to)
     if (keyed) {
       yield* Effect.addFinalizer(() => Effect.sync(() => held.set(undefined)))
-      // 拿着的那一项从列表里没了（比如正好轮到它放），就放手
+      // If the held item disappears from the list (say, it was its turn to play), let go
       yield* watch(() => held() !== undefined && liftedFrom() < 0 && from() < 0, (gone) => { if (gone) held.set(undefined) })
-      // 停在边缘不动也要一直滚
+      // Keep scrolling even while the mouse rests at the edge
       const pull = Effect.sync(() => { const h = held(), v = port(), by = h ? edgePull(h.y, v.top, v.height - bottom()) : 0; if (by) scrollTo(v.y + by) })
       yield* changes(() => held() !== undefined).pipe(
         Stream.switchMap((on) => (on ? Stream.fromEffect(Effect.forever(Effect.andThen(pull, Effect.sleep(16)))) : Stream.empty)), Stream.runDrain, Effect.forkScoped)
-      // 列表变了：最上面看得见的那一行挪到哪，就跟到哪；它没了就回到顶上。本来就在顶上则不动
+      // The list changed: follow the topmost visible row wherever it went, or return to the top if it is gone. If already at the top, stay
       let seen: { readonly rows: unknown; readonly key: number; readonly slot: number } | undefined
       yield* watch(() => ({ list: rows(), g: layout(), v: port(), f: from(), t: to() }), ({ list, g, v, f, t }) => {
         if (seen && seen.rows !== list) {
@@ -291,11 +291,11 @@ export const virtual = <A, R = never, R2 = never>(
       if (to.smooth) offset.set({ y: end, smooth: true }); else scrollTo(end)
     })
 
-    // 看得见的位置上现在是哪些项。手里那一项另外画，不算在内
+    // Which items are at the visible positions now. The held one is drawn separately and does not count
     const indexes = yield* memo(() => Array.from({ length: Math.max(0, end() - start()) }, (_, i) => occupant(start() + i, liftedFrom(), liftedTo())).filter((i) => i !== liftedFrom()))
-    // 看到哪里，或者换了一份列表，都要告诉来源
+    // Tell the source whenever the view moves or the list is replaced
     yield* watch(() => ({ source: rows(), from: start(), to: end() }), ({ source, from, to }) => { if (to > from) source?.need?.(from, to) })
-    // 同时存在的格子数；下标对它取余就是格子的身份，滚动时自然循环复用
+    // Number of cells that exist at once; the index modulo this is a cell's identity, so scrolling reuses them in turn
     const pool = () => Math.max(1, end() - start())
 
     const place = (index: number) => layout().rect(shifted(index, liftedFrom(), liftedTo()))
@@ -305,7 +305,7 @@ export const virtual = <A, R = never, R2 = never>(
         y: () => place(index()).y,
         width: () => layout().cellWidth,
         height: () => layout().cellHeight,
-        // 让位时滑过去；循环复用时跳得远，不该有动画
+        // Slide when moving aside; a reused cell jumps far and should not be animated
         glide: keyed?.onMove && (() => (liftedFrom() < 0 ? 0 : layout().step)),
         onDrag: keyed?.onMove && ((e: Drag) => drag(index(), e)),
       }, view(() => rows()?.at(index()), index)))
@@ -319,7 +319,7 @@ export const virtual = <A, R = never, R2 = never>(
       free(content, ...(header ? [cell({ x: side, y: padding, width: wide, height: header.height }, header.view)] : []), cells, ...(rear ? [rear] : []), ...(keyed?.onMove ? [lifted] : [])))
   }) as any
 
-/** 横着滚的一排。和 virtual 一样，只存在看得见的那几个。 */
+/** A row that scrolls sideways. Like virtual, only the visible ones exist. */
 export const shelf = <A, R = never>(
   options: { readonly id: string; readonly items: Read<ReadonlyArray<A>>; readonly width: number; readonly height: number; readonly gap?: number; readonly padding?: number },
   view: (item: Read<A | undefined>, index: Read<number>) => View<never, R>,
@@ -328,7 +328,7 @@ export const shelf = <A, R = never>(
     const { id, items, width, height, gap = 0, padding = 0 } = options
     const step = width + gap
     const port = signal<Viewport>({ x: 0, y: 0, top: 0, width: 0, height: 0 })
-    const room = yield* memo(() => (port().width > 0 ? Math.ceil(port().width / step) + 3 : 0)) // 左右各多备一个
+    const room = yield* memo(() => (port().width > 0 ? Math.ceil(port().width / step) + 3 : 0)) // one spare on either side
     const start = yield* memo(() => Math.max(0, Math.min(items().length - room(), Math.floor((port().x - padding) / step) - 1)))
     const indexes = yield* memo(() => Array.from({ length: Math.min(room(), items().length) }, (_, i) => start() + i))
     return yield* viewport({ id, height, sideways: true, onViewport: (v) => port.set(v) },

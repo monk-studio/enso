@@ -1,6 +1,6 @@
 # Enso
 
-一份 TypeScript，网页、macOS、iOS 各用自己的原生控件。状态是信号，组件只跑一次，生命周期交给 Effect 的 Scope。
+One TypeScript codebase, with native controls on the web, macOS and iOS. State lives in signals, components run once, and Effect's Scope takes care of lifecycle.
 
 ```ts
 import { button, column, mount, signal, text } from "@monk-studio/enso"
@@ -10,52 +10,52 @@ import { Effect } from "effect"
 const App = Effect.gen(function* () {
   const count = signal(0)
   return yield* column({ padding: 20, gap: 8 },
-    text({ size: 28 }, () => `${count()}`),          // 写成函数的属性会跟着信号变，只更新这一处
-    button({ onPress: () => count.update((n) => n + 1) }, "加一"),
+    text({ size: 28 }, () => `${count()}`),          // a function follows its signals, and only this spot updates
+    button({ onPress: () => count.update((n) => n + 1) }, "Add one"),
   )
 })
 
 mount(App, bridge.root).pipe(Effect.andThen(Effect.never), Effect.scoped, Effect.provide(NativeHost), Effect.runFork)
 ```
 
-完整的例子在 `example/`：`app.ts` 是三个平台共用的任务清单，`native.ts`、`web.ts` 是各自的入口。
+There is a complete example in `example/`: `app.ts` is a task list shared by all three platforms, and `native.ts` and `web.ts` are the entry points.
 
-## 有什么
+## What is in it
 
-| 从哪里引 | 内容 |
+| Import from | What you get |
 | --- | --- |
-| `@monk-studio/enso` | 信号、组件、列表、分页，和各平台都有的控件 |
-| `…/mac` | 只有 macOS 才有的控件：长列表、菜单、面板、滑块……；`custom` 接 App 自己写的控件 |
-| `…/system` | 系统能力的接口：网络、存盘、钥匙串、数据库、文件、通知、内购 |
-| `…/native`、`…/dom` | 原生端和网页端的实现，只在入口文件里引 |
-| `…/testing`、`…/testing-native`、`…/testing-system` | 内存里跑的 App、真 App 的测试驱动、假的系统能力 |
-| `native/*.swift` | 原生端：桥、布局、控件。和 App 自己的 Swift 编在一起 |
+| `@monk-studio/enso` | Signals, components, lists, paging, and the controls every platform has |
+| `…/mac` | Controls only macOS has: long lists, menus, panels, sliders and more; `custom` plugs in an app's own |
+| `…/system` | Interfaces to the system: network, storage, keychain, database, files, notifications, in-app purchases |
+| `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
+| `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
+| `native/*.swift` | The native side: bridge, layout, controls. Compiled together with the app's own Swift |
 
-网页端目前只有基础控件；`…/mac` 里的在网页和 iOS 上都还没有。
+The web has only the basic controls so far. What is in `…/mac` does not exist on the web or iOS yet.
 
-框架和平台之间只有四个操作：创建、设属性、插入、移除（`src/render.ts` 的 `HostOps`）。
+Between the framework and a platform there are only four operations: create, set a property, insert, remove (`HostOps` in `src/render.ts`).
 
-## 在别的项目里用
+## Using it in another project
 
 ```json
 "dependencies": { "@monk-studio/enso": "file:~/@monk-studio/enso", "effect": "^4.2.2" }
 ```
 
-- 项目的 `.npmrc` 里要写 `install-links=true`：照发布的样子拷一份进去。npm 默认用软链接，那样 `effect` 会出现两份。
-- 改了这里的代码，`npm install` 和 `npm update` 都不会发现，要删掉 `node_modules/@monk-studio/enso` 再装。Finer Mac 里是 `npm run enso`，忘了的话它的测试会报错。
-- 编原生 App：把 `node_modules/@monk-studio/enso/native/*.swift` 和 App 自己的 Swift 一起交给 `swiftc`，入口照着 `example/main.swift`。
+- The project's `.npmrc` needs `install-links=true`, which copies the package in just as if it had been published. By default npm makes a symlink, and that leaves two copies of `effect`.
+- After a change here, neither `npm install` nor `npm update` notices. Delete `node_modules/@monk-studio/enso` and install again. In Finer Mac that is `npm run enso`, and its tests fail if you forget.
+- To build a native app, pass `node_modules/@monk-studio/enso/native/*.swift` to `swiftc` along with the app's own Swift. `example/main.swift` shows what an entry point looks like.
 
-## 加一个控件
+## Adding a control
 
-只有一个 App 用得上的，留在那个 App 里：写一个实现 `Control` 的 Swift 类，登记到 `bridge.controls["名字"]`，TypeScript 里用 `custom("名字")` 取出来。
+If only one app needs it, keep it in that app: write a Swift class that implements `Control`, register it as `bridge.controls["name"]`, and get it in TypeScript with `custom("name")`.
 
-大家都用得上的，加在这里：`native/Mac.swift` 里写类并加一条 `case`，`src/mac.ts` 里声明它有哪些属性。`Control` 要实现三样：
+If every app could use it, add it here: write the class and a `case` for it in `native/Mac.swift`, then declare its properties in `src/mac.ts`. `Control` asks for three things:
 
-- `flex`：布局信息，框架来管；
-- `set(key, value)`：收到一个属性，不认识就返回 `false`；
-- `natural(maxWidth)`：自己想要多大。
+- `flex`: layout information, managed by the framework;
+- `set(key, value)`: receives one property; return `false` for one it does not know;
+- `natural(maxWidth)`: the size it would like to be.
 
-## 验证
+## Checking
 
 ```bash
 npm run check && npm test
@@ -65,4 +65,4 @@ npm run check && npm test
 npm run test:mac
 ```
 
-第二条编一个真的 Mac App，像用户一样操作它。`example/build.sh ios` 编 iOS 版，`npm run dev` 看网页版（任务清单在 `/tasks.html`）。
+The second one builds a real Mac app and operates it like a user would. `example/build.sh ios` builds for iOS, and `npm run dev` serves the web version (the task list is at `/tasks.html`).

@@ -9,7 +9,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
     styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
 
   func applicationDidFinishLaunching(_ note: Notification) {
-    window.title = "任务"
+    window.title = "Tasks"
     window.contentMinSize = CGSize(width: 340, height: 300)
     window.contentView = bridge.root
     window.center()
@@ -32,10 +32,10 @@ func menu() -> NSMenu {
     for (name, action, key) in items { sub.addItem(withTitle: name, action: action, keyEquivalent: key) }
     bar.addItem(withTitle: title, action: nil, keyEquivalent: "").submenu = sub
   }
-  add("任务", [("退出", #selector(NSApplication.terminate), "q")])
-  add("编辑", [
-    ("撤销", Selector(("undo:")), "z"), ("剪切", #selector(NSText.cut), "x"), ("拷贝", #selector(NSText.copy(_:)), "c"),
-    ("粘贴", #selector(NSText.paste), "v"), ("全选", #selector(NSText.selectAll), "a"),
+  add("Tasks", [("Quit", #selector(NSApplication.terminate), "q")])
+  add("Edit", [
+    ("Undo", Selector(("undo:")), "z"), ("Cut", #selector(NSText.cut), "x"), ("Copy", #selector(NSText.copy(_:)), "c"),
+    ("Paste", #selector(NSText.paste), "v"), ("Select All", #selector(NSText.selectAll), "a"),
   ])
   return bar
 }

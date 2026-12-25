@@ -1,4 +1,4 @@
-// 系统能力：网络、存盘、钥匙串、数据库、文件、通知、App Store。各端各自实现，测试里换成内存版（见 testing-system.ts）。
+// System capabilities: network, storage, keychain, database, files, notifications, App Store. Each platform implements its own; tests swap in in-memory ones (see testing-system.ts).
 
 import { Context, Data, Effect } from "effect"
 
@@ -7,121 +7,121 @@ export interface HttpRequest {
   readonly url: string
   readonly headers?: Readonly<Record<string, string>>
   readonly body?: string
-  /** 毫秒 */
+  /** Milliseconds */
   readonly timeout?: number
 }
-/** 头的名字都是小写；bytes 是正文有多大 */
+/** Header names are all lowercase; bytes is the size of the body */
 export interface HttpResponse {
   readonly status: number; readonly body: string; readonly bytes: number; readonly headers: Readonly<Record<string, string>>
-  /** 正文看不懂时说一声，记日志的人要听；item 是看不懂的那一条 */
+  /** Report a body that makes no sense, for whoever keeps the log; item is the entry that could not be read */
   readonly misread?: (why: string, item?: string) => void
 }
-/** 请求没得到回答：断网、服务器没开、超时。有回答但状态码不好不算。 */
-export class HttpFailure extends Data.TaggedError("HttpFailure")<{ readonly detail: string; /** 是等太久了 */ readonly late?: boolean }> {}
-/** 被中断时，正在进行的请求也会取消。 */
+/** The request got no answer: offline, server down, timed out. An answer with a bad status code does not count. */
+export class HttpFailure extends Data.TaggedError("HttpFailure")<{ readonly detail: string; /** It took too long */ readonly late?: boolean }> {}
+/** Interrupting it also cancels the request in progress. */
 export class Http extends Context.Service<Http, {
   readonly send: (request: HttpRequest) => Effect.Effect<HttpResponse, HttpFailure>
 }>()("enso/Http") {}
 
 interface KeyValue {
   readonly load: (key: string) => string | null
-  /** null 是删除 */
+  /** null deletes */
   readonly save: (key: string, value: string | null) => void
 }
 export class Storage extends Context.Service<Storage, KeyValue>()("enso/Storage") {}
-/** 放令牌这类不能明文存盘的东西 */
+/** For things like tokens that must not be stored in plain text */
 export class Secrets extends Context.Service<Secrets, KeyValue>()("enso/Secrets") {}
 
-// ---- 数据库 ----
+// ---- Database ----
 
 export type Cell = string | number | null
-/** 一句 SQL。给了 each 就每一组参数各做一遍 */
+/** One SQL statement. With each, it runs once per set of parameters */
 export interface Sql { readonly sql: string; readonly args?: ReadonlyArray<Cell>; readonly each?: ReadonlyArray<ReadonlyArray<Cell>> }
 export type Rows = ReadonlyArray<ReadonlyArray<Cell>>
 export class DatabaseFailure extends Data.TaggedError("DatabaseFailure")<{ readonly detail: string }> {}
-/** 本地的 SQLite，一个名字一个文件，写了东西才有。在后台按先后顺序做，不卡界面。 */
+/** Local SQLite, one file per name, created on the first write. Runs in order in the background, so the UI never stalls. */
 export class Database extends Context.Service<Database, {
-  /** 几句放在一个事务里，要么都成，要么都不成；返回每一句查到的行 */
+  /** Several statements in one transaction: all or nothing. Returns the rows each one found */
   readonly run: (name: string, work: ReadonlyArray<Sql>) => Effect.Effect<ReadonlyArray<Rows>, DatabaseFailure>
-  /** 连文件一起删掉。名字用 / 分层，给上面一层就是下面的全部 */
+  /** Deletes the file as well. Names are layered with /; giving an upper layer means everything below it */
   readonly drop: (name: string) => Effect.Effect<void>
-  /** 占多少字节；没有就是 0 */
+  /** Size in bytes; 0 if it does not exist */
   readonly size: (name: string) => Effect.Effect<number>
 }>()("enso/Database") {}
 
-// ---- 文件 ----
+// ---- Files ----
 
-/** 存下来的东西是什么：服务器说的类型，没说就是空的 */
+/** What was stored: the type the server gave, or empty if it gave none */
 export interface Fetched { readonly status: number; readonly bytes: number; readonly type: string }
 export interface Fetch { readonly urls: ReadonlyArray<string>; readonly headers?: Readonly<Record<string, string>> }
-/** App 自己的一个文件夹。路径都是相对它的，用 / 分开，中间的文件夹自动建。 */
+/** A folder that belongs to the app. All paths are relative to it, separated by /, and folders in between are created as needed. */
 export class Files extends Context.Service<Files, {
-  /** 下载到一个文件；几个网址就按顺序接成一个。状态码不好、断了、被中断，都不留下文件 */
+  /** Downloads into a file; several URLs are joined into one, in order. A bad status, a lost connection or an interruption leaves no file behind */
   readonly fetch: (from: Fetch, to: string) => Effect.Effect<Fetched, HttpFailure>
   readonly move: (from: string, to: string) => Effect.Effect<void>
-  /** 文件或者整个文件夹；本来就没有也算删好了 */
+  /** A file or a whole folder; if it never existed, that counts as deleted */
   readonly remove: (path: string) => Effect.Effect<void>
-  /** 文件或者整个文件夹占多少字节 */
+  /** Size of a file or a whole folder, in bytes */
   readonly size: (path: string) => Effect.Effect<number>
-  /** 能交给播放器和图片的地址 */
+  /** An address the player and images can use */
   readonly url: (path: string) => string
 }>()("enso/Files") {}
 
-// ---- 网络通不通 ----
+// ---- Is the network up ----
 
-/** via 是走的哪条路，换了 Wi-Fi、插了网线它就变 */
+/** via is the path in use; it changes when you switch Wi-Fi or plug in a cable */
 export interface NetworkPath { readonly on: boolean; readonly via: string }
 export class Network extends Context.Service<Network, {
-  /** 一开始说一次，之后每次变了再说 */
+  /** Reports once at the start, then on every change */
   readonly listen: (heard: (path: NetworkPath) => void) => () => void
 }>()("enso/Network") {}
 
-// ---- 这台电脑，和 App 自己 ----
+// ---- This computer, and the app itself ----
 
-export interface About { /** 这台电脑叫什么 */ readonly device: string; readonly version: string; readonly build: string; /** "macOS 26.1" */ readonly system: string }
+export interface About { /** What this computer is called */ readonly device: string; readonly version: string; readonly build: string; /** "macOS 26.1" */ readonly system: string }
 export class Shell extends Context.Service<Shell, {
   readonly about: About
-  /** 放到剪贴板里 */
+  /** Puts text on the clipboard */
   readonly copy: (text: string) => void
-  /** 用默认的 App 打开一个网址 */
+  /** Opens a URL in the default app */
   readonly open: (url: string) => void
-  /** 图片和声音是系统自己去取的；告诉它取这个网址要带什么请求头 */
+  /** The system fetches images and audio by itself; this tells it which request headers to send for a URL */
   readonly dress: (headers: (url: string) => Readonly<Record<string, string>>) => void
 }>()("enso/Shell") {}
 
-// ---- 通知 ----
+// ---- Notifications ----
 
-/** image 是图片的地址，和界面上的图片一样写 */
+/** image is the picture's address, written like any image in the UI */
 export interface Note { readonly title: string; readonly subtitle: string; readonly image?: string }
 export class Notifier extends Context.Service<Notifier, {
-  /** 能不能发。没问过用户就由系统去问 */
+  /** Whether sending is allowed. If the user was never asked, the system asks */
   readonly allowed: Effect.Effect<boolean>
   readonly show: (note: Note) => void
 }>()("enso/Notifier") {}
 
-// ---- 从网上取来的图，本机留着的那份 ----
+// ---- Pictures from the web, and the copies kept on this machine ----
 
 export class Pictures extends Context.Service<Pictures, {
-  /** 占多少字节 */
+  /** Size in bytes */
   readonly size: Effect.Effect<number>
   readonly clear: Effect.Effect<void>
 }>()("enso/Pictures") {}
 
 // ---- App Store ----
 
-/** price 是按用户的地区写好的；amount 只用来排先后 */
+/** price is already written for the user's region; amount is only for sorting */
 export interface Product { readonly id: string; readonly name: string; readonly detail: string; readonly price: string; readonly amount: number }
-/** later：还要等别人同意 */
+/** later: someone else still has to approve it */
 export type Purchase = "bought" | "cancelled" | "later"
 export class ShopFailure extends Data.TaggedError("ShopFailure")<{ readonly detail: string }> {}
 export class Shop extends Context.Service<Shop, {
   readonly products: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Product>, ShopFailure>
   readonly buy: (id: string) => Effect.Effect<Purchase, ShopFailure>
-  /** 等同意的、上次没办完的，成了就说一声 */
+  /** Reports purchases that were waiting for approval, or never finished, once they go through */
   readonly listen: (heard: (id: string) => void) => () => void
-  /** 以前买过哪些 */
+  /** What was bought before */
   readonly bought: Effect.Effect<ReadonlyArray<string>>
-  /** 请系统问用户要不要评分；问不问由系统定 */
+  /** Asks the system to ask the user for a rating; whether it does is up to the system */
   readonly review: () => void
 }>()("enso/Shop") {}
 

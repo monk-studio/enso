@@ -1,4 +1,4 @@
-// macOS 专属控件，对应 src/mac.ts。
+// Controls only macOS has, matching src/mac.ts.
 #if os(macOS)
 import AppKit
 import CryptoKit
@@ -19,7 +19,7 @@ func macControl(_ type: String) -> Control? {
   }
 }
 
-/// 忙着的小圈；给了 value 就是进度条
+/// A small busy spinner; with value it is a progress bar
 final class Progress: NSProgressIndicator, Control {
   let flex = Flex()
   init() {
@@ -42,7 +42,7 @@ final class Progress: NSProgressIndicator, Control {
   func natural(_ maxWidth: CGFloat) -> CGSize { style == .bar ? CGSize(width: min(maxWidth, 120), height: 6) : CGSize(width: 16, height: 16) }
 }
 
-// MARK: 菜单
+// MARK: Menus
 
 private final class MenuAction: NSMenuItem {
   let run: () -> Void
@@ -54,7 +54,7 @@ private final class MenuAction: NSMenuItem {
   @objc private func fire() { run() }
   required init(coder: NSCoder) { fatalError() }
 }
-/// 点开的这一刻才去问 JS 有哪些项
+/// Asks JS for the items only at the moment it opens
 func contextMenu(_ flex: Flex) -> NSMenu? { flex.menu.flatMap { buildMenu($0.invokeMethod("open", withArguments: [])) } }
 func buildMenu(_ items: JSValue?) -> NSMenu? {
   guard let items, let count = items.objectForKeyedSubscript("length")?.toInt32(), count > 0 else { return nil }
@@ -74,14 +74,14 @@ func buildMenu(_ items: JSValue?) -> NSMenu? {
   }
   return menu
 }
-/// 从按钮下面弹出来
+/// Pops up from below the button
 private func drop(_ menu: NSMenu?, from view: NSView, x: CGFloat = 0) {
   menu?.popUp(positioning: nil, at: CGPoint(x: x, y: view.isFlipped ? view.bounds.maxY + 4 : -4), in: view)
 }
 
-// MARK: 图片
+// MARK: Images
 
-/// 取来的图在本机留一份。网址里带着图的版本，图换了网址就换，所以不用问新不新；三十天没看过的删掉。
+/// Fetched images are kept on this machine. The URL carries the image's version, so a new image has a new URL and there is no need to ask whether one is fresh; those not seen for thirty days are deleted.
 private final class Kept {
   private let queue = DispatchQueue(label: "kept images", qos: .utility)
   private let folder: URL = {
@@ -106,7 +106,7 @@ private final class Kept {
   func read(_ source: String) -> Data? {
     let url = file(source)
     guard let data = try? Data(contentsOf: url) else { return nil }
-    // 看过一次就再留三十天；一天记一次就够
+    // Being seen keeps it for another thirty days; noting that once a day is enough
     queue.async { [day] in
       if let seen = try? url.resourceValues(forKeys: [.contentModificationDateKey]).contentModificationDate, seen < Date().addingTimeInterval(-day) {
         try? FileManager.default.setAttributes([.modificationDate: Date()], ofItemAtPath: url.path)
@@ -119,7 +119,7 @@ private final class Kept {
   func clear(_ done: @escaping () -> Void) { queue.async { [self] in for (url, _, _) in all() { try? FileManager.default.removeItem(at: url) }; DispatchQueue.main.async(execute: done) } }
 }
 
-/// 解码在后台做，结果按「来源 + 像素尺寸」缓存。
+/// Decoding happens in the background, and results are cached by source + pixel size.
 final class ImageStore {
   static let shared = ImageStore()
   private let cache = NSCache<NSString, CGImage>()
@@ -127,12 +127,12 @@ final class ImageStore {
   init() { cache.totalCostLimit = 192 << 20 }
 
   private let kept = Kept()
-  /// 本机留着的那份够用，系统就不用再留一份
+  /// The copy kept on this machine is enough; the system need not keep another
   private let session: URLSession = { let config = URLSessionConfiguration.default; config.urlCache = nil; return URLSession(configuration: config) }()
-  /// 留着的一共多少字节
+  /// Total size of everything kept, in bytes
   func size(_ done: @escaping (Int) -> Void) { kept.size(done) }
   func clear(_ done: @escaping () -> Void) { cache.removeAllObjects(); kept.clear(done) }
-  /// 抄一份到临时文件里，给系统的通知用；取不到就没有
+  /// Copies it to a temporary file for system notifications; nothing if it cannot be fetched
   func file(_ source: String, _ done: @escaping (URL?) -> Void) {
     let finish = { (url: URL?) in DispatchQueue.main.async { done(url) } }
     let copy = { (data: Data) -> URL? in
@@ -157,7 +157,7 @@ final class ImageStore {
     if source.hasPrefix("cover:") {
       return queue.async {
         #if DRIVER
-        // 模拟网络：每张图快慢不一，到达顺序和请求顺序不同
+        // Simulated network: every image takes a different time, so they do not arrive in the order requested
         if ProcessInfo.processInfo.environment["SLOW_COVERS"] != nil { usleep(UInt32.random(in: 0..<120_000)) }
         #endif
         finish(sampleCover(String(source.dropFirst(6)), pixels))
@@ -165,7 +165,7 @@ final class ImageStore {
     }
     first(of: source.split(separator: "#")[...], { thumbnail($0, pixels) }, finish)
   }
-  /// 「a#b」是同一张图的两个来处，比如本机存着的和服务器上的：a 取不到，或者取来的不是图，就用 b
+  /// "a#b" is one image with two places to get it, such as the copy on disk and the server: if a cannot be fetched, or is not an image, b is used
   private func first<A>(of sources: ArraySlice<Substring>, _ read: @escaping (Data) -> A?, _ done: @escaping (A?) -> Void) {
     guard let source = sources.first else { return done(nil) }
     let got = { [self] (data: Data?) in if let value = data.flatMap(read) { done(value) } else { first(of: sources.dropFirst(), read, done) } }
@@ -179,14 +179,14 @@ final class ImageStore {
         var request = URLRequest(url: url)
         for (header, value) in Dress.headers(name) { request.setValue(value, forHTTPHeaderField: header) }
         session.dataTask(with: request) { data, answer, _ in
-          // 不是图的不留：下次还得再问
+          // Not an image, so not kept: ask again next time
           if let data, (answer as? HTTPURLResponse)?.statusCode == 200, CGImageSourceCreateWithData(data as CFData, nil).map({ CGImageSourceGetCount($0) > 0 }) == true { kept.write(name, data) }
           got(data)
         }.resume()
       }
     }
   }
-  /// 会动的才给原始数据；只有一帧的不给
+  /// Raw data only for images that move; not for those with a single frame
   func movie(_ source: String, _ done: @escaping (Data?) -> Void) {
     let finish = { (data: Data?) in DispatchQueue.main.async { done(data) } }
     let moving = { (data: Data) in CGImageSourceCreateWithData(data as CFData, nil).map { CGImageSourceGetCount($0) > 1 } == true ? data : nil }
@@ -203,7 +203,7 @@ private func thumbnail(_ data: Data, _ pixels: Int) -> CGImage? {
     kCGImageSourceThumbnailMaxPixelSize: pixels, kCGImageSourceShouldCacheImmediately: true,
   ] as CFDictionary)
 }
-/// 换成屏幕自己的颜色格式。不换的话，系统会在主线程上、显示的那一刻才换，滚动就卡在这里
+/// Converts to the screen's own color format. Otherwise the system converts on the main thread at the moment of display, and scrolling stutters right there
 private func suited(_ image: CGImage, _ screen: CGColorSpace?) -> CGImage {
   let opaque = [.none, .noneSkipFirst, .noneSkipLast].contains(image.alphaInfo)
   guard let screen, let c = CGContext(data: nil, width: image.width, height: image.height, bitsPerComponent: 8, bytesPerRow: 0, space: screen,
@@ -212,12 +212,12 @@ private func suited(_ image: CGImage, _ screen: CGColorSpace?) -> CGImage {
   c.draw(image, in: CGRect(x: 0, y: 0, width: image.width, height: image.height))
   return c.makeImage() ?? image
 }
-/// 图已经缩得很小了，糊起来很便宜；放大到整个窗口就是一片柔和的颜色。
+/// The image is already scaled down a lot, so blurring is cheap; enlarged to the whole window it is a soft wash of color.
 private func blurred(_ image: CGImage) -> CGImage? {
   let input = CIImage(cgImage: image)
   return CIContext().createCGImage(input.clampedToExtent().applyingGaussianBlur(sigma: Double(image.width) / 7), from: input.extent)
 }
-/// 示例封面：同一个名字永远画出同一张图。
+/// Sample covers: the same name always draws the same picture.
 private func sampleCover(_ seed: String, _ pixels: Int) -> CGImage? {
   var hash: UInt64 = 5381
   for byte in seed.utf8 { hash = (hash &* 33) ^ UInt64(byte) }
@@ -240,7 +240,7 @@ private func sampleCover(_ seed: String, _ pixels: Int) -> CGImage? {
 }
 
 #if DRIVER
-/// 两帧来回换的动图
+/// An animated image that alternates between two frames
 private func sampleMovie() -> Data {
   let data = NSMutableData(), out = CGImageDestinationCreateWithData(data, "com.compuserve.gif" as CFString, 2, nil)!
   for seed in ["one", "two"] { CGImageDestinationAddImage(out, sampleCover(seed, 64)!, [kCGImagePropertyGIFDictionary: [kCGImagePropertyGIFDelayTime: 0.05]] as CFDictionary) }
@@ -253,9 +253,9 @@ final class Picture: NSView, Control {
   let flex = Flex()
   private var source = "", fallback = "", size: CGFloat = 13, color = "label", radius: CGFloat = 0, blur = false, animated = false
   private var wanted = ""
-  /// 取不到图的那个来源：顶替的图标一直留着，直到换了别的图
+  /// The source that could not be fetched: the icon in its place stays until another image is set
   private var missing = ""
-  /// 现在真正显示的来源；测试用它确认格子复用后没有串图
+  /// The source really on display; tests use it to make sure a reused cell does not show the wrong image
   private(set) var shown: String?
   private lazy var symbol: NSImageView = { let v = NSImageView(); addSubview(v); return v }()
 
@@ -283,7 +283,7 @@ final class Picture: NSView, Control {
 
   private var drawn = ""
   private func refresh() {
-    // 图标：本来就要图标，或者没有图片时顶替的
+    // The icon: either one was asked for, or it stands in for a missing image
     let icon = source.hasPrefix("symbol:") ? source : (source.isEmpty || source == missing) && !fallback.isEmpty ? "symbol:\(fallback)" : ""
     if icon.isEmpty { if !drawn.isEmpty { symbol.isHidden = true; drawn = "" } } else {
       let look = "\(icon) \(size) \(color) \(accents)"
@@ -301,7 +301,7 @@ final class Picture: NSView, Control {
       show(nil, icon.isEmpty ? nil : icon, plain: source == icon)
       return
     }
-    // 尺寸按 64 像素一档取整，窗口缩放时不会反复解码
+    // Rounded to steps of 64 pixels, so resizing the window does not decode over and over
     let pixels = blur ? 64 : Int((max(bounds.width, bounds.height) * (window?.backingScaleFactor ?? 2) / 64).rounded(.up)) * 64
     guard pixels > 0 else { return }
     let key = "\(blur ? "blur " : "")\(source)@\(pixels)"
@@ -310,14 +310,14 @@ final class Picture: NSView, Control {
     if let image = ImageStore.shared.cached(key) { show(image, source); return play(key, source) }
     if shown != source { show(nil, nil) }
     ImageStore.shared.load(source, pixels, key) { [weak self, source] image in
-      // 等图的时候格子可能已经换了别的专辑
+      // While waiting for the image, the cell may have moved on to another album
       guard let self, self.wanted == key else { return }
       guard let image else { self.missing = source; return self.refresh() }
       self.show(image, source, fading: true)
       self.play(key, source)
     }
   }
-  /// 会动的图：先有第一帧，再接着动。换了图、不在窗口里了，就停
+  /// An animated image: the first frame comes first, then it starts moving. It stops when the image changes or leaves the window
   private(set) var frames = 0
   private func play(_ key: String, _ source: String) {
     guard animated else { return }
@@ -332,7 +332,7 @@ final class Picture: NSView, Control {
     }
   }
   private func show(_ image: CGImage?, _ from: String?, plain: Bool = false, fading: Bool = false, moving: Bool = false) {
-    if fading { // 等来的图淡进来；本来就有的直接显示
+    if fading { // an image that had to be waited for fades in; one already there shows at once
       let fade = CATransition()
       fade.duration = 0.3
       layer!.add(fade, forKey: "fade")
@@ -346,10 +346,10 @@ final class Picture: NSView, Control {
   }
 }
 
-// MARK: 按钮和滑块
+// MARK: Buttons and sliders
 
 extension NSView {
-  /// 绕着中心放大或还原，只在画面上变
+  /// Scales up around the center, or back; only the picture changes
   func zoom(_ scale: CGFloat) {
     wantsLayer = true
     guard let layer, !NSWorkspace.shared.accessibilityDisplayShouldReduceMotion else { return }
@@ -388,14 +388,14 @@ final class IconButton: NSButton, Control, Hoverable {
   }
   @objc private func fire() { if flex.menu != nil { drop(contextMenu(flex), from: self) } else { flex.handlers["onPress"]?(NSNull()) } }
   func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: size + 17, height: size + 17) }
-  // 鼠标移上去：次要的颜色变成正常的，再大一点点
+  // Under the mouse, a secondary color turns into the normal one and grows a tiny bit
   var hoverable: Bool { isEnabled }
   func hover(_ on: Bool) { hovering = on; tint(); zoom(on ? 1.1 : 1) }
   private func tint() { contentTintColor = platformColor(hovering && color == "secondary" ? "label" : color) }
   required init?(coder: NSCoder) { fatalError() }
 }
 
-/// 按住一拖就跟着变的东西。测试要知道每个值在窗口里的什么地方
+/// Something that follows a press and drag. Tests need to know where in the window each value is
 protocol Slides: NSView { func place(of value: Double) -> CGPoint }
 final class Slider: NSSlider, Control {
   let flex = Flex()
@@ -417,19 +417,19 @@ final class Slider: NSSlider, Control {
     }
     return true
   }
-  /// 拖着的时候随时报告到了哪里，松手才算数。键盘和读屏软件调的，直接算数
+  /// Reports the position while dragging and counts only on release. Changes from the keyboard or a screen reader count at once
   override func mouseDown(with event: NSEvent) {
     guard isEnabled else { return }
     let before = doubleValue
     dragging = true
     paint()
-    if track == nil { super.mouseDown(with: event) } else { follow(event) } // 到松手才返回
+    if track == nil { super.mouseDown(with: event) } else { follow(event) } // returns only on release
     dragging = false
     if doubleValue != before { flex.handlers["onChange"]?(doubleValue) }
     flex.handlers["onSlide"]?(NSNull())
     paint()
   }
-  /// 自己画的那条没有把手，按在哪里就是哪里
+  /// The bar drawn here has no thumb; wherever it is pressed is the value
   private func follow(_ event: NSEvent) {
     func go(_ event: NSEvent) {
       doubleValue = minValue + (maxValue - minValue) * min(1, max(0, convert(event.locationInWindow, from: nil).x / bounds.width))
@@ -445,8 +445,8 @@ final class Slider: NSSlider, Control {
   @objc private func fire() { paint(); flex.handlers[dragging ? "onSlide" : "onChange"]?(doubleValue) }
   func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: min(maxWidth, 120), height: 16) }
 
-  // ---- 没有把手的一条：拖着的时候变粗、变亮 ----
-  /// 操作、键盘、读屏软件都还是系统的滑块，只是换个画法
+  // ---- A bar without a thumb: thicker and brighter while dragging ----
+  /// Mouse, keyboard and screen readers still use the system slider; only the drawing differs
   private final class Bare: NSSliderCell {
     override var knobThickness: CGFloat { 0 }
     override func knobRect(flipped: Bool) -> NSRect {
@@ -480,7 +480,7 @@ final class Slider: NSSlider, Control {
     thick = dragging ? 12 : 8
     CATransaction.begin()
     CATransaction.setAnimationDuration(0.2)
-    CATransaction.setDisableActions(!changed) // 粗细慢慢变，进度直接到位
+    CATransaction.setDisableActions(!changed) // thickness changes gradually, progress at once
     track.frame = CGRect(x: 0, y: (bounds.height - thick) / 2, width: bounds.width, height: thick)
     track.cornerRadius = thick / 2
     effectiveAppearance.performAsCurrentDrawingAppearance {
@@ -518,7 +518,7 @@ final class Select: NSPopUpButton, Control {
     selectItem(at: values.firstIndex(of: self.value) ?? -1)
     return true
   }
-  /// 选了哪个由 JS 说了算：它没改，就还显示原来的
+  /// JS has the final say on what is chosen: if it changes nothing, the old choice stays on display
   @objc private func fire() {
     let picked = values[indexOfSelectedItem]
     selectItem(at: values.firstIndex(of: value) ?? -1)
@@ -528,7 +528,7 @@ final class Select: NSPopUpButton, Control {
   required init?(coder: NSCoder) { fatalError() }
 }
 
-// MARK: 玻璃
+// MARK: Glass
 
 final class Glass: NSView, Control, Wrapper {
   let content = Box(.row)
@@ -564,16 +564,16 @@ final class Glass: NSView, Control, Wrapper {
   func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
 }
 
-// MARK: 画在别处的一块
+// MARK: Drawn elsewhere
 
-/// 从窗口顶上落下来的面板、单独的窗口、浮在最前面的小窗口。在控件树里它待在原来的位置，只是画在自己的窗口里。
+/// A panel that drops from the top of the window, a separate window, or a small window floating in front. In the control tree it stays where it was; it is only drawn in its own window.
 final class Pane: NSView, Control, Wrapper, NSWindowDelegate {
   final class Panel: NSPanel {
     override var canBecomeKey: Bool { true }
     override func cancelOperation(_ sender: Any?) { (delegate as? Pane)?.asked() }
     override func keyDown(with event: NSEvent) { if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) } }
   }
-  /// 现在开着的，后开的在后面
+  /// The ones open now, latest last
   static private(set) var open: [Pane] = []
   static var sheet: Pane? { open.last { $0.kind == "sheet" } }
   let content = Box(.column), root = Root()
@@ -600,7 +600,7 @@ final class Pane: NSView, Control, Wrapper, NSWindowDelegate {
   private func asked() { flex.handlers["onClose"]?(NSNull()) }
   func windowShouldClose(_ sender: NSWindow) -> Bool { asked(); return false }
 
-  /// 窗口跟着内容变高变矮，上边缘不动
+  /// The window grows and shrinks with its content, top edge fixed
   private func resize() {
     guard let panel else { return }
     let size = measure(content, flex.width ?? 400)
@@ -635,9 +635,9 @@ final class Pane: NSView, Control, Wrapper, NSWindowDelegate {
       panel.isMovableByWindowBackground = true
       for button in [NSWindow.ButtonType.closeButton, .miniaturizeButton, .zoomButton] { panel.standardWindowButton(button)?.isHidden = true }
     }
-    // 弹窗开着也能退出
+    // The app can quit even while a dialog is open
     panel.preventsApplicationTerminationWhenModal = false
-    // 不让系统自己把光标放进第一个输入框：谁要光标，谁写 focus
+    // Keeps the system from putting the cursor in the first input by itself: whoever wants the cursor says focus
     panel.initialFirstResponder = panel.contentView
     root.frame = panel.contentView!.bounds
     root.autoresizingMask = [.width, .height]
@@ -651,7 +651,7 @@ final class Pane: NSView, Control, Wrapper, NSWindowDelegate {
       let screen = (owner.screen ?? NSScreen.main)!.visibleFrame
       panel.setFrameOrigin(CGPoint(x: screen.maxX - panel.frame.width - 20, y: screen.maxY - panel.frame.height - 20))
       #if !DRIVER
-      // 记住用户把它放在哪；只记位置，大小由内容决定
+      // Remembers where the user put it; only the position, as the content decides the size
       panel.setFrameAutosaveName("mini")
       resize()
       #endif
@@ -664,7 +664,7 @@ final class Pane: NSView, Control, Wrapper, NSWindowDelegate {
   }
   private func hide() {
     guard let panel else { return }
-    // 从这个窗口里再打开的，先跟着关掉：它们画在别的窗口里，不会自己知道
+    // Whatever was opened from this window closes first: those are drawn in other windows and would not know
     for inner in Pane.open where inner.window === panel { inner.hide() }
     self.panel = nil
     Pane.open.removeAll { $0 === self }
@@ -674,9 +674,9 @@ final class Pane: NSView, Control, Wrapper, NSWindowDelegate {
   }
 }
 
-// MARK: 窗口标题栏和工具栏
+// MARK: Window title bar and toolbar
 
-/// "⌥⌘←" 这样的写法
+/// Written like "⌥⌘←"
 private func shortcut(_ text: String) -> (String, NSEvent.ModifierFlags) {
   let marks: [Character: NSEvent.ModifierFlags] = ["⌃": .control, "⌥": .option, "⇧": .shift, "⌘": .command]
   let keys = ["Space": " ", "←": NSLeftArrowFunctionKey, "→": NSRightArrowFunctionKey, "↑": NSUpArrowFunctionKey, "↓": NSDownArrowFunctionKey] as [String: Any]
@@ -685,11 +685,11 @@ private func shortcut(_ text: String) -> (String, NSEvent.ModifierFlags) {
 }
 
 private extension NSToolbarItem {
-  /// 整个按钮能藏是 macOS 15 才有的；之前的系统只藏里面的控件
+  /// Hiding the whole button needs macOS 15; earlier systems hide only the control inside
   func hide(_ hidden: Bool) { if #available(macOS 15, *) { isHidden = hidden } else { view?.isHidden = hidden } }
 }
 
-/// 没人处理的 Esc 会一路传到窗口
+/// An Esc nobody handled travels all the way up to the window
 final class MainWindow: NSWindow {
   override func cancelOperation(_ sender: Any?) { Chrome.current?.run("escape") }
   override func keyDown(with event: NSEvent) { if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) } }
@@ -711,7 +711,7 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
     NSImage(systemSymbolName: $0, accessibilityDescription: nil)!
   }, trackingMode: .momentary, target: nil, action: nil)
   let search = NSSearchToolbarItem(itemIdentifier: .init("search"))
-  /// 菜单按钮，数量随页面变
+  /// Menu buttons; how many depends on the page
   private let buttons = NSSegmentedControl(images: [], trackingMode: .momentary, target: nil, action: nil)
   private let buttonsItem = NSToolbarItem(itemIdentifier: .init("actions"))
   var actions: JSValue? { didSet { showActions() } }
@@ -756,12 +756,12 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
   }
   private var bare = false { didSet { tidy() } }
   var barHidden: Bool { bare }
-  /// 工具栏本身一直在，只藏里面的东西：高度不变，下面的内容就不会跳
+  /// The toolbar itself always stays and only what is in it is hidden: its height never changes, so the content below does not jump
   private func tidy() {
     Chrome.window?.titleVisibility = bare ? .hidden : .visible
     for item in Chrome.window?.toolbar?.items ?? [] { item.hide(bare || (item === buttonsItem && facts.isEmpty)) }
   }
-  /// 每个按钮的标识和名字
+  /// Identifier and name of each button
   private(set) var facts: [(id: String, label: String)] = []
   private func showActions() {
     let list = (actions?.toArray() ?? []) as! [[String: Any]]
@@ -783,28 +783,28 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
     let id = facts[buttons.selectedSegment].id
     if !pressAction(id) { drop(actionMenu(id), from: buttons, x: CGFloat(buttons.selectedSegment) * 36) }
   }
-  /// 直接做事的按钮；是菜单就返回 false
+  /// Buttons that act directly; returns false for a menu
   func pressAction(_ id: String) -> Bool {
     guard let i = facts.firstIndex(where: { $0.id == id }), let action = actions?.atIndex(i), action.hasProperty("onPress") else { return false }
     action.invokeMethod("onPress", withArguments: [])
     return true
   }
-  /// 在窗口里的位置，给测试看
+  /// Position in the window, for tests
   var actionsFrame: CGRect { buttons.convert(buttons.bounds, to: nil) }
   @objc private func navigate() { flex.handlers[arrows.selectedSegment == 0 ? "onBack" : "onForward"]?(NSNull()) }
   @objc func command(_ item: NSMenuItem) { run(item.representedObject as! String) }
   func run(_ name: String) {
-    // 先让界面把搜索框露出来
+    // Let the UI reveal the search field first
     if name == "find" { DispatchQueue.main.async { [search] in search.beginSearchInteraction() } }
     if front.contains(name), let main = Chrome.window { Chrome.show(main) }
     flex.handlers["onCommand"]?(name)
   }
   func controlTextDidChange(_ note: Notification) { flex.handlers["onSearch"]?(search.searchField.stringValue) }
 
-  // ---- 菜单栏 ----
-  /// 自己加进去的，走的时候收走
+  // ---- Menu bar ----
+  /// Items added here, removed when leaving
   private var added: [NSMenuItem] = []
-  /// 要先叫出主窗口的命令；有弹窗盖着也能用的命令
+  /// Commands that bring up the main window first; commands that also work while a dialog covers it
   private var front: Set<String> = [], through: Set<String> = []
   func validateMenuItem(_ item: NSMenuItem) -> Bool { Pane.sheet == nil || through.contains(item.representedObject as? String ?? "") }
   private func addMenus(_ menus: [[String: Any]]) {
@@ -833,12 +833,12 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
   }
   private func removeMenus() { for item in added { item.menu?.removeItem(item) }; added = []; front = []; through = [] }
   override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); if window == nil { left() } }
-  /// 主界面没有了，也没有新的接上：窗口上不留它的标题和按钮
+  /// The main UI is gone and no other took over: its title and buttons do not stay on the window
   private func left() {
     removeMenus()
     guard Chrome.current === self else { return }
     bare = true
-    Chrome.window?.title = "Finer"
+    Chrome.window?.title = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as? String ?? ""
     Chrome.window?.subtitle = ""
   }
 

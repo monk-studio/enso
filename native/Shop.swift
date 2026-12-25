@@ -1,4 +1,4 @@
-// App Store：买东西、请人评分。对应 src/system.ts 的 Shop。
+// App Store: purchases and asking for a rating. Matches Shop in src/system.ts.
 
 import Foundation
 import StoreKit
@@ -10,7 +10,7 @@ final class Till {
   private var watching: Task<Void, Never>?
 
   #if DRIVER
-  // 测试从不真的买：最贵的会取消，中间的买不成，最便宜的一买就成
+  // Tests never really buy: the most expensive item gets cancelled, the middle one fails, the cheapest succeeds at once
   private(set) var reviews = 0
   private var past: [String] = []
   private let real = ProcessInfo.processInfo.environment["SHOP"] == "real"
@@ -32,7 +32,7 @@ final class Till {
   func bought(_ done: @escaping ([String]) -> Void) { DispatchQueue.main.async { [past] in done(past) } }
   func listen(_ heard: @escaping (String) -> Void) { self.heard = heard }
   func review() { reviews += 1 }
-  /// 等了一阵才成的那种
+  /// The kind that goes through only after a while
   func arrive() { heard?("com.monk_studio.jellyfin_music.donation_1") }
   #else
   func products(_ ids: [String], _ done: @escaping (String?, String) -> Void) { load(ids, done) }

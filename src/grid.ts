@@ -1,12 +1,12 @@
-// 虚拟网格的几何计算。纯函数，不碰界面，可以直接用随机数据验证。
+// Geometry of the virtual grid. Pure functions that never touch the UI, so random data can verify them directly.
 
 export interface GridOptions {
-  /** 格子最小宽度，自动算列数；省略就是单列 */
+  /** Minimum cell width, from which the column count follows; left out means a single column */
   readonly minWidth?: number
   readonly height: (cellWidth: number) => number
   readonly gap?: number
   readonly padding?: number
-  /** 右边在 padding 之外再留多宽 */
+  /** Extra room on the right, beyond padding */
   readonly right?: number
   readonly header?: number
   readonly footer?: number
@@ -18,9 +18,9 @@ export interface Grid {
   readonly cellHeight: number
   readonly contentHeight: number
   readonly rect: (index: number) => { readonly x: number; readonly y: number }
-  /** 需要存在的格子 [start, end)。只在跨过整行时才变。 */
+  /** The cells [start, end) that need to exist. Changes only when a whole row is crossed. */
   readonly range: (y: number, viewport: number) => readonly [start: number, end: number]
-  /** 单列时：y 相当于第几个位置。带小数，也可能在范围外，取整由用的人决定 */
+  /** Single column: which position y corresponds to. Fractional and possibly out of range; rounding is up to the caller */
   readonly slot: (y: number) => number
   readonly step: number
 }
@@ -34,7 +34,7 @@ export const grid = (width: number, count: number, options: GridOptions): Grid =
   const rows = Math.ceil(count / columns)
   const step = cellHeight + gap
   const top = padding + header
-  // 取整剩下的几个像素匀到列间距里，右边缘始终对齐
+  // Pixels left over from rounding are spread over the column gaps, so the right edge always lines up
   const stride = columns > 1 ? (inner - cellWidth) / (columns - 1) : 0
   return {
     count, columns, cellWidth, cellHeight, step,
@@ -43,23 +43,23 @@ export const grid = (width: number, count: number, options: GridOptions): Grid =
     slot: (y) => (y - top) / step,
     range: (y, viewport) => {
       if (width <= 0 || viewport <= 0) return [0, 0]
-      const visible = Math.ceil(viewport / step) + 3 // 上下各多备一行
+      const visible = Math.ceil(viewport / step) + 3 // one spare row above and below
       const first = Math.max(0, Math.min(rows - visible, Math.floor((y - top) / step) - 1))
       return [first * columns, Math.min(count, (first + visible) * columns)]
     },
   }
 }
 
-// ---- 拖动排序：from 是拿起来的那一项，to 是它现在悬在哪个位置 ----
+// ---- Drag to reorder: from is the item picked up, to is the position it hovers over ----
 
-/** 拿起 from 悬在 to 时，第 index 项让到哪个位置。 */
+/** With from picked up and hovering at to, the position that item index moves aside to. */
 export const shifted = (index: number, from: number, to: number): number =>
   from < 0 ? index : index === from ? to : index > from && index <= to ? index - 1 : index < from && index >= to ? index + 1 : index
 
-/** 反过来：第 slot 个位置上现在是第几项。 */
+/** The inverse: which item is at position slot right now. */
 export const occupant = (slot: number, from: number, to: number): number => (from < 0 ? slot : shifted(slot, to, from))
 
-/** 拖到边缘附近时每一拍滚多少：越往外越快，中间不滚。top 和 bottom 是没被工具栏、播放条盖住的范围。 */
+/** How far to scroll per tick near an edge: faster further out, not at all in the middle. top and bottom bound the area not covered by toolbars or a player bar. */
 export const edgePull = (y: number, top: number, bottom: number, zone = 48, most = 40): number => {
   const into = y < top + zone ? y - top - zone : y > bottom - zone ? y - bottom + zone : 0
   return Math.max(-most, Math.min(most, Math.trunc(into / 3)))

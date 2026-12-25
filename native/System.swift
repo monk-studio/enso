@@ -1,4 +1,4 @@
-// 系统能力的原生实现，对应 src/system.ts：网络、存盘、钥匙串。
+// Native system capabilities, matching src/system.ts: network, storage, keychain.
 
 import Foundation
 import JavaScriptCore
@@ -9,7 +9,7 @@ import AppKit
 import UIKit
 #endif
 
-/// 每个键一个文件，在后台按顺序写；没写完时读到的也是最新的。
+/// One file per key, written in order in the background; reads see the latest value even before it is written.
 final class Disk {
   static let shared = Disk()
   let folder: URL
@@ -18,7 +18,7 @@ final class Disk {
 
   init() {
     #if DRIVER || SELFTEST
-    // 测试之间互不相干，也碰不到正式版的数据
+    // Tests stay out of each other's way, and out of the real app's data
     folder = ProcessInfo.processInfo.environment["STORE"].map { URL(fileURLWithPath: $0) }
       ?? FileManager.default.temporaryDirectory.appendingPathComponent("enso-\(UUID().uuidString)")
     #else
@@ -37,7 +37,7 @@ final class Disk {
     queue.async {
       do {
         if let value { try value.write(to: url, atomically: true, encoding: .utf8) } else { try? FileManager.default.removeItem(at: url) }
-      } catch { print("存盘失败 \(key): \(error)") }
+      } catch { print("could not save \(key): \(error)") }
     }
   }
   func flush() { queue.sync {} }
@@ -45,7 +45,7 @@ final class Disk {
 
 enum Vault {
   #if DRIVER
-  // 测试要重开 App 时（给了 STORE）才落盘，里面只会是测试服务器的令牌；其余时候只留在内存里
+  // Goes to disk only when a test reopens the app (STORE is set), and then holds nothing but tokens for a test server; otherwise it stays in memory
   private static let keep = ProcessInfo.processInfo.environment["STORE"] != nil
   private static var memory: [String: String] = [:]
   static func load(_ key: String) -> String? { keep ? Disk.shared.load("secret \(key)") : memory[key] }
@@ -57,28 +57,28 @@ enum Vault {
   static func load(_ key: String) -> String? {
     var out: CFTypeRef?
     let status = SecItemCopyMatching(query(key).merging([kSecReturnData: true]) { a, _ in a } as CFDictionary, &out)
-    if status != errSecSuccess, status != errSecItemNotFound { print("读不到钥匙串：\(status)") }
+    if status != errSecSuccess, status != errSecItemNotFound { print("cannot read the keychain: \(status)") }
     return (out as? Data).map { String(decoding: $0, as: UTF8.self) }
   }
   static func save(_ key: String, _ value: String?) {
     SecItemDelete(query(key) as CFDictionary)
     guard let value else { return }
     let status = SecItemAdd(query(key).merging([kSecValueData: Data(value.utf8), kSecAttrAccessible: kSecAttrAccessibleAfterFirstUnlockThisDeviceOnly]) { a, _ in a } as CFDictionary, nil)
-    if status != errSecSuccess { print("写不进钥匙串：\(status)") }
+    if status != errSecSuccess { print("cannot write to the keychain: \(status)") }
   }
   #endif
 }
 
-/// 用户的语言，和这种语言里每句话怎么说。挑哪种语言由系统定：每种语言一个 lproj 文件夹，里面一份 words.json
+/// The user's language, and how to say each sentence in it. The system picks the language: one lproj folder each, with a words.json inside
 enum Words {
   static let language = Bundle.main.preferredLocalizations.first ?? "en"
   static let file = Bundle.main.url(forResource: "words", withExtension: "json").flatMap { try? String(contentsOf: $0, encoding: .utf8) } ?? "{}"
   private static let all = (try? JSONSerialization.jsonObject(with: Data(file.utf8))) as? [String: String] ?? [:]
-  /// 句子里的 %@ 换成 part
+  /// Replaces %@ in the sentence with part
   static func say(_ english: String, _ part: String = "") -> String { (all[english] ?? english).replacingOccurrences(of: "%@", with: part) }
 }
 
-/// 剪贴板和别的 App。测试的时候只记下来，不碰用户的
+/// The clipboard and other apps. Tests only take notes and leave the user's alone
 enum Outside {
   #if DRIVER
   static var copied: String?
@@ -94,7 +94,7 @@ enum Outside {
   #endif
 }
 
-/// 通知。测试的时候只记下来：不问用户，也不真的弹
+/// Notifications. Tests only take notes: they ask nothing and show nothing
 final class Notes: NSObject, UNUserNotificationCenterDelegate {
   static let shared = Notes()
   #if DRIVER
@@ -113,13 +113,13 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
     let content = UNMutableNotificationContent(), center = UNUserNotificationCenter.current()
     content.title = title
     content.subtitle = subtitle
-    // 系统会把这个文件搬走
+    // The system moves this file away
     if let cover, let picture = try? UNNotificationAttachment(identifier: "cover", url: cover) { content.attachments = [picture] }
     center.delegate = self
-    center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { if let error = $0 { print("通知没发出去：\(error.localizedDescription)") } }
+    center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { if let error = $0 { print("notification not sent: \(error.localizedDescription)") } }
   }
   #endif
-  /// 正在用 App 的时候也弹出来
+  /// Show it even while the app is in use
   func userNotificationCenter(_ center: UNUserNotificationCenter, willPresent notification: UNNotification, withCompletionHandler show: @escaping (UNNotificationPresentationOptions) -> Void) {
     show([.banner, .list])
   }
@@ -142,7 +142,7 @@ final class Web {
   private var tasks: [Int: URLSessionDataTask] = [:]
   private var last = 0
 
-  /// done(状态码, 正文, 头, 多大) 是有回答；done(0, 原因, [:], 是不是等太久了) 是没得到回答。
+  /// done(status, body, headers, size) is an answer; done(0, reason, [:], whether it took too long) means no answer came.
   func send(_ method: String, _ address: String, _ headers: [String: String], _ body: String?, _ timeout: Double, _ done: @escaping (Int, String, [String: String], Int) -> Void) -> Int {
     last += 1
     let id = last
@@ -156,7 +156,7 @@ final class Web {
     for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
     let task = session.dataTask(with: request) { data, response, error in
       DispatchQueue.main.async { [self] in
-        guard tasks.removeValue(forKey: id) != nil else { return } // 取消了的不再回话
+        guard tasks.removeValue(forKey: id) != nil else { return } // Cancelled: say nothing more
         if let response = response as? HTTPURLResponse {
           let headers = response.allHeaderFields.reduce(into: [String: String]()) { $0["\($1.key)".lowercased()] = "\($1.value)" }
           done(response.statusCode, String(decoding: data ?? Data(), as: UTF8.self), headers, data?.count ?? 0)

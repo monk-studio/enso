@@ -16,7 +16,7 @@ export const start = (root: Element): Subject => {
           h("td", { onClick: () => selected.set(row().id) }, () => row().label))))),
   )
   mount(App, root).pipe(Effect.andThen(Effect.never), Effect.scoped, Effect.provide(DomHost), Effect.runFork)
-  // 更新在微任务里刷新，等一个微任务就完成了
+  // Updates are flushed in a microtask, so waiting for one is enough
   const flushed = () => Promise.resolve()
   return {
     setRows: (r) => (rows.set(r), flushed()),

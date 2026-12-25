@@ -1,5 +1,5 @@
 export interface Row { readonly id: number; readonly label: string }
-/** 两边共用的操作面；每个操作返回时 DOM 必须已经更新完。 */
+/** The operations both sides share; the DOM must be fully updated by the time each one returns. */
 export interface Subject {
   setRows(rows: ReadonlyArray<Row>): void | Promise<void>
   select(id: number): void | Promise<void>

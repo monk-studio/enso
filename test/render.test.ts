@@ -11,7 +11,7 @@ const render = (view: View) => {
 }
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 
-test("列表：1500 次随机增删、移动、更新后，顺序、节点复用和清理都正确", async () => {
+test("list: after 1500 random inserts, removals, moves and updates, order, node reuse and cleanup are right", async () => {
   const rnd = random(7)
   type Row = { id: number; t: string }
   const list = signal<Row[]>([])
@@ -57,7 +57,7 @@ test("列表：1500 次随机增删、移动、更新后，顺序、节点复用
   expect(alive.size).toBe(0)
 })
 
-test("父级先于子级更新：数据变空时，子级不会读到空值", async () => {
+test("parents update before children: when data goes empty, children never read the empty value", async () => {
   const user = signal<{ name: string } | null>({ name: "A" })
   const { root } = render(when(user, () => text({}, () => user()!.name)))
   user.set({ name: "B" })
@@ -68,19 +68,19 @@ test("父级先于子级更新：数据变空时，子级不会读到空值", as
   expect(root.text).toBe("")
 })
 
-test("异步组件先占位，准备好后出现在正确的位置", async () => {
-  const slow = Effect.sleep("5 millis").pipe(Effect.andThen(text({}, "慢")))
+test("an async component holds its place and appears in the right position when ready", async () => {
+  const slow = Effect.sleep("5 millis").pipe(Effect.andThen(text({}, "slow")))
   const { root } = render(column({}, each(() => [1, 2, 3], (n) => n, (n) => (n() === 2 ? slow : text({}, n())))))
   expect(root.text).toBe("13")
   await new Promise((r) => setTimeout(r, 30))
-  expect(root.text).toBe("1慢3")
+  expect(root.text).toBe("1slow3")
 })
 
-test("卸载会中断事件里还在跑的 Effect", async () => {
+test("unmounting interrupts Effects started by events", async () => {
   let interrupted = false
   const { root, close } = render(button({
     onPress: () => Effect.never.pipe(Effect.onInterrupt(() => Effect.sync(() => { interrupted = true }))),
-  }, "跑"))
+  }, "run"))
   root.children[0].props.onPress()
   close()
   await tick()
