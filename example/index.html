@@ -1,0 +1,20 @@
+<!doctype html>
+<html lang="zh-CN">
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Enso</title>
+  <style>
+    :root { color-scheme: light dark; font: 16px/1.5 system-ui, sans-serif; }
+    body { margin: 0; padding: 48px 24px; }
+    main { max-width: 960px; margin: auto; display: grid; gap: 40px; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); }
+    section { border-top: 2px solid; padding-top: 12px; }
+    h2 { font-size: 1rem; margin: 0 0 12px; }
+    .big { font-size: 1.75rem; margin: 0 0 16px; font-variant-numeric: tabular-nums; }
+    .muted { opacity: .5; }
+    button, input { font: inherit; padding: 6px 14px; }
+    input { width: 100%; box-sizing: border-box; }
+    ul { padding-left: 20px; }
+  </style>
+  <div id="app"></div>
+  <script type="module" src="./demo.ts"></script>
+</html>

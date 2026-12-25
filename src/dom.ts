@@ -1,0 +1,129 @@
+// 网页端的 Host，外加只有网页能用的 h（直接写 HTML 标签）。
+
+import { Context, Effect, Layer, type Scope } from "effect"
+import { type Child as NodeChild, element, type ErrorOf, type HandlerNeeds, Host, type HostOps, type NeedsOf, UINode } from "./render"
+import { type Read } from "./signal"
+import { watch } from "./core"
+
+const tree: Pick<HostOps, "insert" | "remove"> = {
+  insert: (parent: Element, child: ChildNode, before?: ChildNode) => void parent.insertBefore(child, before ?? null),
+  remove: (node: ChildNode) => node.remove(),
+}
+
+// ---- 跨端控件在网页上的样子 ----
+
+const COLORS: Record<string, string> = {
+  label: "CanvasText",
+  secondary: "color-mix(in srgb, CanvasText 55%, transparent)",
+  accent: "light-dark(#007aff, #0a84ff)",
+  danger: "light-dark(#d70015, #ff453a)",
+  card: "color-mix(in srgb, CanvasText 6%, Canvas)",
+  separator: "color-mix(in srgb, CanvasText 15%, transparent)",
+}
+const color = (c: string) => COLORS[c] ?? c
+const px = (n: unknown) => `${n}px`
+const FLEX: Record<string, string> = { start: "flex-start", end: "flex-end", between: "space-between" }
+
+const TAGS: Record<string, string> = { text: "span", button: "button", input: "input", password: "input", toggle: "input" }
+const BASE: Record<string, string> = {
+  column: "display:flex;flex-direction:column;min-width:0",
+  row: "display:flex;align-items:center;min-width:0",
+  scroll: "display:flex;flex-direction:column;overflow-y:auto;min-height:0",
+  text: "min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums",
+  button: "font:inherit;padding:5px 12px;border:0;border-radius:7px;cursor:pointer;background:color-mix(in srgb, CanvasText 10%, transparent);color:CanvasText",
+  input: "font:inherit;padding:6px 10px;border:1px solid color-mix(in srgb, CanvasText 20%, transparent);border-radius:7px;background:Canvas;color:CanvasText;min-width:0;box-sizing:border-box",
+  toggle: "width:17px;height:17px;margin:0",
+}
+const KINDS: Record<string, string> = {
+  primary: `background:${COLORS.accent};color:#fff`,
+  plain: `background:none;padding:5px 4px;color:${COLORS.accent}`,
+}
+
+const portable: HostOps = {
+  ...tree,
+  create(type) {
+    const el = document.createElement(TAGS[type] ?? "div")
+    el.style.cssText = BASE[type] ?? ""
+    if (type === "toggle") (el as HTMLInputElement).type = "checkbox"
+    return el
+  },
+  set(el: HTMLInputElement, key, value: any) {
+    const s = el.style
+    switch (key) {
+      case "grow": s.flex = `${value} 1 0`; break
+      case "gap": case "padding": case "width": case "height": s[key] = px(value); break
+      case "radius": s.borderRadius = px(value); break
+      case "align": s.alignItems = FLEX[value] ?? value; break
+      case "justify": s.justifyContent = FLEX[value] ?? value; break
+      case "background": s.background = color(value); break
+      case "color": s.color = color(value); break
+      case "opacity": s.opacity = value; break
+      case "size": s.fontSize = px(value); break
+      case "weight": s.fontWeight = { regular: "400", semibold: "600", bold: "700" }[value as string]!; break
+      case "centered": s.textAlign = value ? "center" : ""; break
+      case "strike": s.textDecoration = value ? "line-through" : ""; break
+      case "kind": s.cssText += `;${KINDS[value] ?? ""}`; break
+      case "enabled": el.disabled = !value; s.opacity = value ? "" : "0.4"; break
+      case "text": el.textContent = value; break
+      case "label": el.ariaLabel = value; break
+      case "symbol": break
+      case "placeholder": el.placeholder = value; break
+      case "value":
+        if (el.type === "checkbox") el.checked = value
+        else if (el.value !== value) el.value = value
+        break
+      case "onPress": el.onclick = () => value(); break
+      case "onInput": el.oninput = () => value(el.value); break
+      case "onChange": el.onchange = () => value(el.checked); break
+      case "onSubmit": el.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) value() }; break
+      default: throw new Error(`网页端不认识属性 ${key}`)
+    }
+  },
+}
+
+// ---- 网页专属 ----
+
+/** 只有网页端提供它。用了 h 的组件就带上这个依赖，拿去编原生会报类型错误。 */
+export class Dom extends Context.Service<Dom, HostOps>()("enso/Dom") {}
+
+const html: HostOps = {
+  ...tree,
+  create: (tag) => document.createElement(tag),
+  set(el: HTMLElement, key, value) {
+    if (typeof value === "function") el.addEventListener(key.slice(2).toLowerCase(), value as EventListener)
+    else if (key in el) Reflect.set(el, key, value)
+    else if (value === false || value == null) el.removeAttribute(key)
+    else el.setAttribute(key, String(value))
+  },
+}
+
+type Tags = HTMLElementTagNameMap
+type Handlers = {
+  [K in keyof HTMLElementEventMap as `on${Capitalize<K>}`]?: (
+    event: HTMLElementEventMap[K],
+  ) => void | Effect.Effect<unknown, never, any>
+}
+type Props = Handlers & { readonly [attribute: string]: unknown }
+type Child = NodeChild | string | number | Read<string | number>
+
+const textNode = (child: string | number | Read<string | number>): NodeChild => {
+  if (typeof child !== "function") return new UINode(new Text(String(child)))
+  return Effect.gen(function* () {
+    const text = new Text()
+    yield* watch(child, (v) => { text.data = String(v) })
+    return new UINode(text)
+  })
+}
+const isNode = (child: Child): child is NodeChild => child instanceof UINode || Effect.isEffect(child)
+
+/** 直接写 HTML 元素。 */
+export const h = <K extends keyof Tags, P extends Props, C extends ReadonlyArray<Child>>(
+  tag: K,
+  props: P,
+  ...children: C
+): Effect.Effect<UINode<Tags[K]>, ErrorOf<C[number]>, HandlerNeeds<P> | NeedsOf<C[number]> | Dom | Host | Scope.Scope> =>
+  Effect.contextWith((context: Context.Context<any>) =>
+    element(Context.get(context, Dom) as HostOps, context, tag, props, children.map((c) => (isNode(c) ? c : textNode(c)))),
+  ) as any
+
+export const DomHost = Layer.mergeAll(Layer.succeed(Host, portable), Layer.succeed(Dom, html))

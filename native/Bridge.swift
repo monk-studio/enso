@@ -1,0 +1,254 @@
+// JS 和原生之间的桥：实现 src/native.ts 里声明的 Bridge。
+
+import Foundation
+import JavaScriptCore
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+/// 图片和声音由系统自己去取；取之前来问要带什么请求头。只在主线程用
+enum Dress { static var headers: (String) -> [String: String] = { _ in [:] } }
+
+final class Bridge {
+  let root = Root()
+  /// 可选的第二个根，给侧边栏用
+  let sidebar = Root()
+  /// 可选的第三个根，盖在最前面
+  let front = Root()
+  private let context = JSContext()!
+  private var timers: [Int: Timer] = [:]
+  private var nextTimer = 0
+  private let web = Web()
+  private let path = NetworkWatch()
+  private var quitting: JSValue?
+  /// App 自己加的控件：类型名 → 怎么造
+  var controls: [String: () -> Control] = [:]
+
+  /// extend：App 自己再加几个函数给 JS 用
+  func start(script: URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) throws {
+    context.isInspectable = true // Safari 的开发菜单可以连上来调试
+    context.exceptionHandler = { _, error in
+      print("JS 异常: \(error?.toString() ?? "?")\n\(error?.objectForKeyedSubscript("stack")?.toString() ?? "")")
+    }
+    let native = JSValue(newObjectIn: context)!
+    func expose(_ name: String, _ block: Any) { native.setObject(block, forKeyedSubscript: name as NSString) }
+
+    expose("platform", platformName)
+    expose("root", root)
+    expose("sidebar", sidebar)
+    expose("front", front)
+
+    let create: @convention(block) (String) -> PView = { [unowned self] type in
+      let view: Control
+      switch type {
+      case "column": view = Box(.column)
+      case "row": view = Box(.row)
+      case "overlay": view = Box(.overlay)
+      case "free": view = Box(.free)
+      case "scroll": view = Scroll()
+      case "text": view = Label()
+      case "button": view = Button()
+      case "input": view = Input()
+      case "password": view = Secret()
+      case "toggle": view = Toggle()
+      default:
+        var made = controls[type]?()
+        #if os(macOS)
+        made = made ?? macControl(type)
+        #endif
+        guard let made else { fatalError("原生端不认识控件 \(type)") }
+        view = made
+      }
+      view.flex.type = type
+      return view
+    }
+    let set: @convention(block) (JSValue, String, JSValue) -> Void = { [unowned self] node, key, value in
+      let view = node.toObject() as! Control
+      if apply(view, key, value) { mark(view) }
+    }
+    let insert: @convention(block) (JSValue, JSValue, JSValue) -> Void = { parent, child, before in
+      let target = parent.toObject() as! PView, view = child.toObject() as! PView
+      let container = (target as? Wrapper)?.content ?? target
+      #if os(macOS)
+      if let box = view as? Box, !box.flex.transition.isEmpty, box.superview == nil, container.window != nil { box.flex.entering = true }
+      #endif
+      if let anchor = before.toObject() as? PView {
+        #if os(macOS)
+        container.addSubview(view, positioned: .below, relativeTo: anchor)
+        #else
+        container.insertSubview(view, belowSubview: anchor)
+        #endif
+      } else {
+        container.addSubview(view)
+      }
+      mark(container)
+    }
+    let remove: @convention(block) (JSValue) -> Void = { [unowned self] node in
+      let view = node.toObject() as! PView
+      let parent = view.superview
+      release(view)
+      #if os(macOS)
+      if let box = view as? Box, !box.flex.transition.isEmpty, box.window != nil, !box.isHiddenOrHasHiddenAncestor { box.leave() } else { view.removeFromSuperview() }
+      #else
+      view.removeFromSuperview()
+      #endif
+      if let parent { mark(parent) }
+    }
+    let setTimer: @convention(block) (JSValue, Double) -> Int = { [unowned self] callback, ms in
+      nextTimer += 1
+      let id = nextTimer
+      let timer = Timer(timeInterval: max(0, ms) / 1000, repeats: false) { [unowned self] _ in
+        timers[id] = nil
+        callback.call(withArguments: [])
+      }
+      timers[id] = timer
+      RunLoop.main.add(timer, forMode: .common) // 滚动和拖动窗口时也照常走
+      return id
+    }
+    let clearTimer: @convention(block) (Int) -> Void = { [unowned self] id in timers.removeValue(forKey: id)?.invalidate() }
+    let now: @convention(block) () -> Double = { ProcessInfo.processInfo.systemUptime * 1000 }
+    let log: @convention(block) (String) -> Void = { print("js: \($0)") }
+    let env: @convention(block) (String) -> String? = { ProcessInfo.processInfo.environment[$0] }
+    let load: @convention(block) (String) -> String? = { Disk.shared.load($0) }
+    let save: @convention(block) (String, JSValue) -> Void = { Disk.shared.save($0, $1.isString ? $1.toString() : nil) }
+    let loadSecret: @convention(block) (String) -> String? = { Vault.load($0) }
+    let saveSecret: @convention(block) (String, JSValue) -> Void = { Vault.save($0, $1.isString ? $1.toString() : nil) }
+    let http: @convention(block) (String, String, [String: String], JSValue, Double, JSValue) -> Int = { [unowned self] method, url, headers, body, timeout, done in
+      web.send(method, url, headers, body.isString ? body.toString() : nil, timeout) { done.call(withArguments: [$0, $1, $2, $3]) }
+    }
+    let cancelHttp: @convention(block) (Int) -> Void = { [unowned self] in web.cancel($0) }
+    let database: @convention(block) (String, String, JSValue) -> Void = { name, work, done in
+      Databases.shared.run(name, work) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) }
+    }
+    let databaseDrop: @convention(block) (String, JSValue) -> Void = { name, done in Databases.shared.drop(name) { done.call(withArguments: []) } }
+    let databaseSize: @convention(block) (String, JSValue) -> Void = { name, done in Databases.shared.size(name) { done.call(withArguments: [$0]) } }
+    let fileFetch: @convention(block) ([String], [String: String], String, JSValue) -> Int = { urls, headers, to, done in
+      Files.shared.fetch(urls, headers, to) { done.call(withArguments: [$0, $1, $2]) }
+    }
+    let cancelFetch: @convention(block) (Int) -> Void = { Files.shared.cancel($0) }
+    let fileMove: @convention(block) (String, String, JSValue) -> Void = { from, to, done in Files.shared.move(from, to) { done.call(withArguments: []) } }
+    let fileRemove: @convention(block) (String, JSValue) -> Void = { path, done in Files.shared.remove(path) { done.call(withArguments: []) } }
+    let fileSize: @convention(block) (String, JSValue) -> Void = { path, done in Files.shared.size(path) { done.call(withArguments: [$0]) } }
+    let fileUrl: @convention(block) (String) -> String = { Files.shared.url($0).absoluteString }
+    let networkListen: @convention(block) (JSValue) -> Void = { [unowned self] heard in
+      path.heard = heard.isNull ? nil : { heard.call(withArguments: [$0, $1]) }
+    }
+    let about: @convention(block) () -> [String: String] = {
+      let info = Bundle.main.infoDictionary ?? [:], v = ProcessInfo.processInfo.operatingSystemVersion
+      #if os(macOS)
+      let device = Foundation.Host.current().localizedName ?? "Mac", name = "macOS"
+      #else
+      let device = UIDevice.current.name, name = "iOS"
+      #endif
+      return ["device": device, "version": info["CFBundleShortVersionString"] as? String ?? "0", "build": info["CFBundleVersion"] as? String ?? "0",
+              "system": "\(name) \(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")]
+    }
+    let words: @convention(block) () -> [String] = { [Words.language, Words.file] }
+    let copy: @convention(block) (String) -> Void = { Outside.copy($0) }
+    let openUrl: @convention(block) (String) -> Void = { URL(string: $0).map(Outside.open) }
+    let dress: @convention(block) (JSValue) -> Void = { react in
+      Dress.headers = { react.call(withArguments: [$0])?.toDictionary() as? [String: String] ?? [:] }
+    }
+    let notifyAllowed: @convention(block) (JSValue) -> Void = { done in Notes.shared.allowed { done.call(withArguments: [$0]) } }
+    let notify: @convention(block) (String, String, String) -> Void = { Notes.shared.show($0, $1, $2) }
+    #if os(macOS)
+    let picturesSize: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.size { done.call(withArguments: [$0]) } }
+    let picturesClear: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.clear { done.call(withArguments: []) } }
+    #else
+    let picturesSize: @convention(block) (JSValue) -> Void = { done in DispatchQueue.main.async { done.call(withArguments: [0]) } }
+    let picturesClear: @convention(block) (JSValue) -> Void = { done in DispatchQueue.main.async { done.call(withArguments: []) } }
+    #endif
+    let shopProducts: @convention(block) ([String], JSValue) -> Void = { ids, done in Till.shared.products(ids) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) } }
+    let shopBuy: @convention(block) (String, JSValue) -> Void = { id, done in Till.shared.buy(id) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) } }
+    let shopBought: @convention(block) (JSValue) -> Void = { done in Till.shared.bought { done.call(withArguments: [$0]) } }
+    let shopListen: @convention(block) (JSValue) -> Void = { heard in Till.shared.listen { heard.call(withArguments: [$0]) } }
+    let shopReview: @convention(block) () -> Void = { Till.shared.review() }
+    let onQuit: @convention(block) (JSValue) -> Void = { [unowned self] in quitting = $0 }
+
+    expose("create", create); expose("set", set); expose("insert", insert); expose("remove", remove)
+    expose("setTimer", setTimer); expose("clearTimer", clearTimer); expose("now", now); expose("log", log)
+    expose("env", env); expose("load", load); expose("save", save)
+    expose("loadSecret", loadSecret); expose("saveSecret", saveSecret)
+    expose("http", http); expose("cancelHttp", cancelHttp); expose("onQuit", onQuit)
+    expose("database", database); expose("databaseDrop", databaseDrop); expose("databaseSize", databaseSize)
+    expose("fileFetch", fileFetch); expose("cancelFetch", cancelFetch); expose("fileMove", fileMove); expose("fileRemove", fileRemove)
+    expose("about", about); expose("words", words); expose("copy", copy); expose("openUrl", openUrl); expose("dress", dress)
+    expose("notifyAllowed", notifyAllowed); expose("notify", notify); expose("picturesSize", picturesSize); expose("picturesClear", picturesClear)
+    expose("shopProducts", shopProducts); expose("shopBuy", shopBuy); expose("shopBought", shopBought); expose("shopListen", shopListen); expose("shopReview", shopReview)
+    expose("fileSize", fileSize); expose("fileUrl", fileUrl); expose("networkListen", networkListen)
+    extend(expose)
+
+    context.setObject(native, forKeyedSubscript: "__native" as NSString)
+    context.evaluateScript(try String(contentsOf: script, encoding: .utf8), withSourceURL: script)
+  }
+
+  /// 退出前让 JS 收尾（关掉所有 Scope），最多等一会儿。
+  func quit(_ done: @escaping () -> Void) {
+    var called = false
+    let finish = { if !called { called = true; Disk.shared.flush(); Databases.shared.flush(); done() } }
+    let end: @convention(block) () -> Void = finish
+    quitting?.call(withArguments: [JSValue(object: end, in: context)!])
+    let timer = Timer(timeInterval: 1.5, repeats: false) { _ in finish() }
+    RunLoop.main.add(timer, forMode: .common)
+  }
+
+  /// 返回这次改动会不会影响布局。
+  private func apply(_ view: Control, _ key: String, _ value: JSValue) -> Bool {
+    let flex = view.flex
+    if key.hasPrefix("on") {
+      flex.handlers[key] = { value.call(withArguments: [$0]) }
+      return key == "onViewport" || key == "onResize"
+    }
+    if key == "menu" { flex.menu = value; return false }
+    #if os(macOS)
+    if key == "actions" { (view as? Chrome)?.actions = value; return false }
+    #endif
+    let raw: Any = value.isBoolean ? value.toBool() : value.toObject() as Any
+    switch key {
+    case "gap": flex.gap = number(raw)
+    case "padding": flex.padding = number(raw)
+    case "grow": flex.grow = number(raw)
+    case "shrink": flex.shrink = number(raw)
+    case "width": flex.width = number(raw)
+    case "height": flex.height = number(raw)
+    case "aspect": flex.aspect = number(raw)
+    case "belowToolbar": flex.belowToolbar = raw as! Bool
+    case "x": flex.x = number(raw)
+    case "y": flex.y = number(raw)
+    case "glide": flex.glide = number(raw); return false
+    case "align": flex.align = raw as! String
+    case "justify": flex.justify = raw as! String
+    case "visible": flex.visible = raw as! Bool; view.isHidden = !flex.visible
+    case "id":
+      flex.id = (raw as? String).flatMap { $0.isEmpty ? nil : $0 }
+      #if os(macOS)
+      view.setAccessibilityIdentifier(flex.id)
+      #else
+      view.accessibilityIdentifier = flex.id
+      #endif
+      return false
+    case "opacity":
+      #if os(macOS)
+      view.alphaValue = number(raw)
+      #else
+      view.alpha = number(raw)
+      #endif
+      return false
+    default:
+      if let name = raw as? String, name == "accent" || (key == "kind" && ["primary", "plain"].contains(name)) { flex.tints[key] = name } else { flex.tints[key] = nil }
+      if !view.set(key, raw) { print("原生端不认识属性 \(key)（\(type(of: view))）") }
+      return ["text", "size", "weight", "lines", "symbol", "kind", "offset", "reveal", "sideways", "options"].contains(key)
+    }
+    return true
+  }
+
+  private func release(_ view: PView) {
+    if let flex = (view as? Control)?.flex { flex.handlers = [:]; flex.menu = nil }
+    #if os(macOS)
+    if let pane = view as? Pane { release(pane.content) }
+    #endif
+    view.subviews.forEach(release)
+  }
+}

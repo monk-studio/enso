@@ -1,0 +1,42 @@
+{
+  "name": "@monk-studio/enso",
+  "version": "0.1.0",
+  "description": "信号 + Effect 的界面框架：一份 TypeScript，网页、macOS、iOS 各用自己的原生控件",
+  "private": true,
+  "type": "module",
+  "files": ["src", "native"],
+  "exports": {
+    ".": "./src/index.ts",
+    "./mac": "./src/mac.ts",
+    "./dom": "./src/dom.ts",
+    "./native": "./src/native.ts",
+    "./native/*": "./native/*",
+    "./native-globals": "./src/native-globals.d.ts",
+    "./system": "./src/system.ts",
+    "./fetch-http": "./src/fetch-http.ts",
+    "./testing": "./src/testing.ts",
+    "./testing-native": "./src/testing-native.ts",
+    "./testing-system": "./src/testing-system.ts",
+    "./package.json": "./package.json"
+  },
+  "scripts": {
+    "check": "tsc",
+    "test": "bun test test",
+    "test:mac": "example/build.sh mac-test",
+    "dev": "vite example --port 5199",
+    "bench": "vite build bench && vite preview bench --port 5200"
+  },
+  "peerDependencies": {
+    "effect": "^4.2.2"
+  },
+  "devDependencies": {
+    "@types/bun": "^1.5.0",
+    "@types/react": "^19.2.14",
+    "@types/react-dom": "^19.2.3",
+    "effect": "^4.2.2",
+    "react": "^19.2.5",
+    "react-dom": "^19.2.5",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6"
+  }
+}
