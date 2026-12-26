@@ -73,6 +73,14 @@ protocol Wrapper: Control { var content: Box { get } }
 func inside(_ view: PView) -> [PView] { (view as? Keeper)?.kept ?? (view as? Wrapper)?.content.subviews ?? view.subviews }
 
 func platformColor(_ name: String) -> PColor {
+  if name.contains("/") { // one for light mode and one for dark
+    let pair = name.split(separator: "/").map { platformColor(String($0)) }
+    #if os(macOS)
+    return PColor(name: nil) { $0.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua ? pair[1] : pair[0] }
+    #else
+    return PColor { $0.userInterfaceStyle == .dark ? pair[1] : pair[0] }
+    #endif
+  }
   if name.hasPrefix("#"), let v = UInt32(name.dropFirst(), radix: 16) {
     let solid = name.count <= 7, rgb = solid ? v : v >> 8 // with eight digits, the last two are opacity
     return PColor(red: CGFloat(rgb >> 16 & 255) / 255, green: CGFloat(rgb >> 8 & 255) / 255, blue: CGFloat(rgb & 255) / 255, alpha: solid ? 1 : CGFloat(v & 255) / 255)
@@ -81,6 +89,8 @@ func platformColor(_ name: String) -> PColor {
   switch name {
   case "clear": return .clear
   case "secondary": return .secondaryLabelColor
+  case "tertiary": return .tertiaryLabelColor
+  case "fill": return .tertiarySystemFill
   case "accent": return accentColor
   case "danger": return .systemRed
   case "card": return .quaternarySystemFill
@@ -91,6 +101,8 @@ func platformColor(_ name: String) -> PColor {
   switch name {
   case "clear": return .clear
   case "secondary": return .secondaryLabel
+  case "tertiary": return .tertiaryLabel
+  case "fill": return .tertiarySystemFill
   case "accent": return accentColor
   case "danger": return .systemRed
   case "card": return .secondarySystemBackground
@@ -108,7 +120,7 @@ protocol Control: PView {
 }
 
 final class Flex {
-  var gap: CGFloat = 0, padding: CGFloat = 0, grow: CGFloat = 0
+  var gap: CGFloat = 0, padding = Padding(), grow: CGFloat = 0
   /// When a row is too narrow, the ones with shrink above zero share the shortfall in proportion to their widths
   var shrink: CGFloat = 0
   var width: CGFloat?, height: CGFloat?
@@ -158,9 +170,31 @@ final class Flex {
 
 // MARK: Text
 
-final class Label: PView, Control {
+/// Draws text, so it has something to do when the user picks another text size
+protocol Lettered: Control { func restyle() }
+
+func textWeight(_ value: Any) -> PFont.Weight { ["regular": .regular, "semibold": .semibold, "bold": .bold][value as? String ?? ""] ?? .regular }
+
+/// A line as thin as this screen can draw it, at the bottom of a place one point high
+final class Hairline: PView, Control {
   let flex = Flex()
-  private var content = "", size = defaultFontSize, weight = PFont.Weight.regular, color = "label", strike = false, lines = 0, mono = false, centered = false
+  private let line = Surface()
+  init() { super.init(frame: .zero); line.fill = "separator"; addSubview(line) }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool { if key != "color" { return false }; line.fill = value as? String; return true }
+  func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 0, height: 1) }
+  #if os(macOS)
+  override var isFlipped: Bool { true }
+  override func layout() { super.layout(); place(window?.backingScaleFactor ?? 2) }
+  #else
+  override func layoutSubviews() { super.layoutSubviews(); place(max(1, traitCollection.displayScale)) }
+  #endif
+  private func place(_ scale: CGFloat) { line.frame = CGRect(x: 0, y: bounds.height - 1 / scale, width: bounds.width, height: 1 / scale) }
+}
+
+final class Label: PView, Lettered {
+  let flex = Flex()
+  private var content = "", size = defaultFontSize, weight = PFont.Weight.regular, color = "label", strike = false, lines = 0, mono = false, serif = false, centered = false
   /// How many leading characters are lit; without it, all of them
   private(set) var lit: Int?
   var string: String { content }
@@ -169,8 +203,9 @@ final class Label: PView, Control {
     switch key {
     case "text": content = value as? String ?? "\(value)"
     case "size": size = points(value)
-    case "weight": weight = ["semibold": .semibold, "bold": .bold][value as? String ?? ""] ?? .regular
+    case "weight": weight = textWeight(value)
     case "color": color = value as? String ?? "label"
+    case "serif": serif = value as? Bool ?? false
     case "strike": strike = value as? Bool ?? false
     case "mono": mono = value as? Bool ?? false
     case "centered": centered = value as? Bool ?? false
@@ -185,10 +220,22 @@ final class Label: PView, Control {
     draw()
     return true
   }
+  func restyle() { draw() }
+  private var font: PFont {
+    let size = legible(size)
+    if mono { return .monospacedSystemFont(ofSize: size, weight: weight) }
+    if serif {
+      let look = PFont.systemFont(ofSize: size, weight: weight).fontDescriptor.withDesign(.serif)
+      #if os(macOS)
+      if let look, let font = PFont(descriptor: look, size: size) { return font }
+      #else
+      if let look { return PFont(descriptor: look, size: size) }
+      #endif
+    }
+    return .monospacedDigitSystemFont(ofSize: size, weight: weight)
+  }
   private func draw() {
-    var attributes: [NSAttributedString.Key: Any] = [
-      .font: mono ? PFont.monospacedSystemFont(ofSize: size, weight: weight) : PFont.monospacedDigitSystemFont(ofSize: size, weight: weight), .foregroundColor: platformColor(color),
-    ]
+    var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: platformColor(color)]
     if lines == 1 || centered {
       let paragraph = NSMutableParagraphStyle()
       if lines == 1 { paragraph.lineBreakMode = .byTruncatingTail }
@@ -234,7 +281,19 @@ final class Label: PView, Control {
   }
   private func show(_ s: NSAttributedString) { field.attributedText = s }
   private func limit(_ n: Int) { field.numberOfLines = n }
-  private func pick(_ on: Bool) {}
+  /// Touching and holding offers to copy it, all of it
+  private func pick(_ on: Bool) {
+    isUserInteractionEnabled = on
+    guard on, interactions.isEmpty else { return }
+    let menu = UIEditMenuInteraction(delegate: self)
+    addInteraction(menu)
+    addGestureRecognizer(Held { [weak self] at in if let self, self.isUserInteractionEnabled { menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: at)) } })
+  }
+  private final class Held: UILongPressGestureRecognizer {
+    private let act: (CGPoint) -> Void
+    init(_ act: @escaping (CGPoint) -> Void) { self.act = act; super.init(target: nil, action: nil); addTarget(self, action: #selector(held)) }
+    @objc private func held() { if state == .began { act(location(in: view)) } }
+  }
   func natural(_ maxWidth: CGFloat) -> CGSize {
     let size = field.sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
     return CGSize(width: min(size.width, maxWidth), height: size.height)
@@ -243,6 +302,15 @@ final class Label: PView, Control {
   #endif
   required init?(coder: NSCoder) { fatalError() }
 }
+#if os(iOS)
+extension Label: UIEditMenuInteractionDelegate {
+  func editMenuInteraction(_ menu: UIEditMenuInteraction, menuFor configuration: UIEditMenuConfiguration, suggestedActions: [UIMenuElement]) -> UIMenu? {
+    // The system's own word for it, in the user's language
+    UIMenu(children: [UIAction(title: Bundle(for: UIView.self).localizedString(forKey: "Copy", value: "Copy", table: nil)) { [string] _ in Outside.copy(string) }])
+  }
+  func editMenuInteraction(_ menu: UIEditMenuInteraction, targetRectFor configuration: UIEditMenuConfiguration) -> CGRect { bounds }
+}
+#endif
 
 #if os(macOS)
 // MARK: AppKit controls
@@ -264,8 +332,9 @@ final class Button: NSButton, Control {
       imagePosition = name.isEmpty ? .noImage : .imageLeading
       imageHugsTitle = true
     case "enabled": isEnabled = value as? Bool ?? true
+    case "large": controlSize = value as? Bool == true ? .large : .regular
     case "kind":
-      if value as? String == "primary" { bezelColor = accentColor }
+      if ["primary", "glass-primary"].contains(value as? String) { bezelColor = accentColor }
       if value as? String == "plain" { isBordered = false; contentTintColor = accentColor }
     default: return false
     }
@@ -311,7 +380,7 @@ extension Field {
     switch key {
     case "value": if let s = value as? String, s != stringValue { stringValue = s }
     case "placeholder": placeholderString = value as? String
-    case "focus": flex.focus = value as? Bool ?? false
+    case "focus": focus(value as? Bool ?? false)
     case "look": // no border, only text
       isBezeled = false
       isBordered = false
@@ -324,6 +393,12 @@ extension Field {
   }
   func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 120, height: intrinsicContentSize.height) }
   func arrived() { if flex.focus, let window { DispatchQueue.main.async { window.makeFirstResponder(self) } } }
+  private func focus(_ on: Bool) {
+    if flex.focus == on { return }
+    flex.focus = on
+    if on { arrived() } else if let window, currentEditor() != nil { window.makeFirstResponder(nil) }
+  }
+  func focused(_ on: Bool) { flex.focus = on; flex.handlers["onFocus"]?(on) }
   func changed() { flex.handlers["onInput"]?(stringValue) }
   func submit(_ selector: Selector) -> Bool {
     guard selector == #selector(NSResponder.insertNewline), let submit = flex.handlers["onSubmit"] else { return false }
@@ -337,6 +412,8 @@ final class Input: NSTextField, Field {
   init() { super.init(frame: .zero); prepare() }
   required init?(coder: NSCoder) { fatalError() }
   func controlTextDidChange(_ note: Notification) { changed() }
+  func controlTextDidBeginEditing(_ note: Notification) { focused(true) }
+  func controlTextDidEndEditing(_ note: Notification) { focused(false) }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool { submit(selector) }
 }
 /// An input that hides what is typed
@@ -346,6 +423,8 @@ final class Secret: NSSecureTextField, Field {
   init() { super.init(frame: .zero); prepare() }
   required init?(coder: NSCoder) { fatalError() }
   func controlTextDidChange(_ note: Notification) { changed() }
+  func controlTextDidBeginEditing(_ note: Notification) { focused(true) }
+  func controlTextDidEndEditing(_ note: Notification) { focused(false) }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool { submit(selector) }
 }
 

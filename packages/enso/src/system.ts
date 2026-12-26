@@ -32,6 +32,19 @@ export class Storage extends Context.Service<Storage, KeyValue>()("enso/Storage"
 /** For things like tokens that must not be stored in plain text */
 export class Secrets extends Context.Service<Secrets, KeyValue>()("enso/Secrets") {}
 
+/** What a property list can hold */
+export type Plain = string | number | boolean | ReadonlyArray<Plain> | { readonly [key: string]: Plain }
+interface Kept { readonly load: (key: string) => Plain | null; /** null deletes */ readonly save: (key: string, value: Plain | null) => void }
+/** The app's UserDefaults. Something new belongs in Storage; this is for what the app kept there before it was written with Enso */
+export class Defaults extends Context.Service<Defaults, Kept>()("enso/Defaults") {}
+/** A few small values that follow the user to their other devices, through iCloud. The app needs the key-value entitlement for it */
+export class Cloud extends Context.Service<Cloud, Kept & {
+  /** Another device changed something. first: this device has only just got to know what is in iCloud, so what it has itself may not be there yet */
+  readonly listen: (heard: (first: boolean) => void) => () => void
+}>()("enso/Cloud") {}
+/** Text files that came with the app; null if there is none with this name */
+export class Bundled extends Context.Service<Bundled, { readonly read: (file: string) => string | null }>()("enso/Bundled") {}
+
 // ---- Database ----
 
 export type Cell = string | number | null
@@ -85,6 +98,10 @@ export class Shell extends Context.Service<Shell, {
   readonly copy: (text: string) => void
   /** Opens a URL in the default app */
   readonly open: (url: string) => void
+  /** Hands an address or a text to whichever app the user picks. from is the control it comes out of */
+  readonly share: (what: string, from?: string) => void
+  /** Reports each address the app is opened with, also the one it was started with. Which addresses are the app's is in its entitlements and Info.plist */
+  readonly links: (heard: (url: string) => void) => () => void
   /** The system fetches images and audio by itself; this tells it which request headers to send for a URL */
   readonly dress: (headers: (url: string) => Readonly<Record<string, string>>) => void
   /** Calls back when the app leaves the screen on iOS, where it may then be ended without a word: save what is not saved yet. Never on a Mac. Returns how to stop */

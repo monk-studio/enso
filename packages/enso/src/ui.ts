@@ -7,8 +7,11 @@ import type { Read } from "./signal"
 type Value<A> = A | Read<A>
 type Handler<A> = (payload: A) => void | Effect.Effect<unknown, never, any>
 
-/** Semantic colors: each platform maps them to its own system colors, and dark mode follows. #RRGGBBAA carries opacity. */
-export type Color = "label" | "secondary" | "accent" | "danger" | "card" | "separator" | "clear" | `#${string}`
+/**
+ * Semantic colors: each platform maps them to its own system colors, and dark mode follows. fill is for what lies on any background, such as a search field.
+ * #RRGGBBAA carries opacity, and "#FFFDF9/#1C1B18" is one color for light mode and one for dark.
+ */
+export type Color = "label" | "secondary" | "tertiary" | "accent" | "danger" | "card" | "fill" | "separator" | "clear" | `#${string}`
 
 interface Common {
   /** Identifier; tests find controls by it */
@@ -21,7 +24,8 @@ interface Common {
 }
 export interface BoxProps extends Common {
   readonly gap?: number
-  readonly padding?: number
+  /** As in CSS: one number for every side, [vertical, horizontal], or [top, horizontal, bottom] */
+  readonly padding?: number | readonly [vertical: number, horizontal: number] | readonly [top: number, horizontal: number, bottom: number]
   readonly align?: "start" | "center" | "end" | "stretch"
   readonly justify?: "start" | "center" | "end" | "between"
   readonly background?: Value<Color>
@@ -34,16 +38,20 @@ export interface TextProps extends Common {
   readonly weight?: "regular" | "semibold" | "bold"
   readonly color?: Value<Color>
   readonly strike?: Value<boolean>
+  /** The system's typeface with serifs */
+  readonly serif?: boolean
   /** All characters equally wide, for code and numbers */
   readonly mono?: boolean
-  /** Can be selected with the mouse and copied */
+  /** Can be selected with the mouse and copied; on iOS, touching and holding it offers to copy all of it */
   readonly selectable?: boolean
   /** Every line centered */
   readonly centered?: boolean
 }
 export interface ButtonProps extends Common {
   readonly onPress: Handler<void>
-  readonly kind?: "normal" | "primary" | "plain"
+  /** glass floats above the content behind it, on iOS; elsewhere it looks like normal and primary */
+  readonly kind?: "normal" | "primary" | "plain" | "glass" | "glass-primary"
+  readonly large?: boolean
   readonly enabled?: Value<boolean>
   /** System icon in front of the text; the web has none */
   readonly symbol?: string
@@ -53,8 +61,9 @@ export interface InputProps extends Common {
   readonly placeholder?: string
   readonly onInput: Handler<string>
   readonly onSubmit?: Handler<void>
-  /** Has the cursor as soon as it appears */
-  readonly focus?: boolean
+  /** Has the cursor as soon as it appears. As a signal it puts the cursor there or takes it away at any time; then onFocus has to keep the signal up to date */
+  readonly focus?: Value<boolean>
+  readonly onFocus?: Handler<boolean>
   /** What goes in it. iOS brings the keyboard to match and leaves out capitals and corrections */
   readonly expects?: "url" | "username" | "search" | "code"
 }

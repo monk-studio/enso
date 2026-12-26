@@ -57,7 +57,7 @@ final class Driver {
   private func settled(_ then: @escaping () -> Void, tries: Int = 400) {
     DispatchQueue.main.async { [self] in
       window.layoutIfNeeded()
-      if (!closing && Covers.settled && !stacks(top).contains { $0.nav.transitionCoordinator != nil }) || tries == 0 { return DispatchQueue.main.async { self.window.layoutIfNeeded(); then() } }
+      if (!closing && Covers.settled && !stacks.contains { $0.nav.transitionCoordinator != nil }) || tries == 0 { return DispatchQueue.main.async { self.window.layoutIfNeeded(); then() } }
       DispatchQueue.main.asyncAfter(deadline: .now() + 0.005) { self.settled(then, tries: tries - 1) }
     }
   }
@@ -81,7 +81,7 @@ final class Driver {
         alert.press(i)
         break
       }
-      if let entry = pages(top).lazy.compactMap({ $0.entry(id) }).first {
+      if let entry = pages.lazy.compactMap({ $0.entry(id) }).first {
         guard !entry.off else { throw Fail("\(id) is disabled") }
         guard entry.js.hasProperty("onPress") else { throw Fail("\(id) has to be opened with menu") }
         entry.js.invokeMethod("onPress", withArguments: [])
@@ -127,6 +127,12 @@ final class Driver {
       guard let box = try reachable(c) as? Box, let swipe = box.swipe else { throw Fail("\(id) cannot be swiped") }
       guard let item = swipe.items().first(where: { $0.title == c["title"] as? String }) else { throw Fail("a swipe offers only \(swipe.items().map(\.title))") }
       item.run()
+    case "lift":
+      guard let drawer = Covers.shown.lazy.compactMap({ $0 as? Drawer }).first(where: { $0.flex.id == id }), drawer.drag(to: c["height"] as? String ?? "\(Int(c["height"] as! Double))") else { throw Fail("\(id) does not rest at \(c["height"]!)") }
+    case "tell":
+      guard let handler = try reachable(c).flex.handlers[c["handler"] as! String] else { throw Fail("\(id) has no \(c["handler"]!)") }
+      handler(c["value"]!)
+    case "open": Links.arrive(URL(string: c["url"] as! String)!)
     case "refresh":
       guard let scroll = try find(c) as? Scroll, let control = scroll.refreshControl else { throw Fail("\(id) cannot be pulled down") }
       control.beginRefreshing()
@@ -154,6 +160,7 @@ final class Driver {
       slider.letGo()
     case "type":
       guard let field = try reachable(c) as? Input else { throw Fail("not an input") }
+      if field.flex.handlers["onFocus"] != nil { field.becomeFirstResponder() } // it wants to know, so the test touches it first, as anyone would
       field.text = c["text"] as? String
       field.sendActions(for: .editingChanged)
     case "keys":
@@ -184,7 +191,7 @@ final class Driver {
       closing = true
       pane.controller.dismiss(animated: false) { self.closing = false; pane.presentationControllerDidDismiss(presentation) }
     case "back":
-      guard let stack = stacks(top).last(where: { $0.nav.viewControllers.count > 1 }) else { throw Fail("back is disabled") }
+      guard let stack = stacks.last(where: { $0.nav.viewControllers.count > 1 }) else { throw Fail("back is disabled") }
       stack.nav.popViewController(animated: UIView.areAnimationsEnabled)
     case "look":
       var out: [String: Any] = [:]
@@ -208,8 +215,12 @@ final class Driver {
 
   // MARK: Finding controls
 
-  /// What the user has in front: the topmost sheet, or the screen itself
-  private var top: UIView { (Covers.shown.last { $0 is Pane } as? Pane)?.content ?? window.rootViewController!.view }
+  /// What the user has in front: the topmost sheet, or the screen itself with its drawer
+  private var fronts: [UIView] {
+    if let pane = Covers.shown.last(where: { $0 is Pane }) as? Pane { return [pane.content] }
+    return Covers.shown.compactMap { ($0 as? Drawer)?.content } + [window.rootViewController!.view]
+  }
+  private func all() -> [UIView] { fronts.flatMap(all) }
   /// What is visible in it: of tabs the chosen one, of pages the last one
   private func showing(_ view: UIView) -> [UIView] {
     switch view {
@@ -219,20 +230,20 @@ final class Driver {
     }
   }
   private func all(_ view: UIView) -> [UIView] { view.isHidden || (view as? Box)?.flex.leaving == true ? [] : [view] + showing(view).flatMap(all) }
-  private func stacks(_ view: UIView) -> [Stack] { all(view).compactMap { $0 as? Stack } }
-  private func pages(_ view: UIView) -> [Page] { all(view).compactMap { $0 as? Page } }
+  private var stacks: [Stack] { all().compactMap { $0 as? Stack } }
+  private var pages: [Page] { all().compactMap { $0 as? Page } }
   private func tab(_ id: String) -> (Tabs, Tab)? {
-    for bar in all(top).compactMap({ $0 as? Tabs }) { if let tab = bar.tabs.first(where: { $0.flex.id == id }) { return (bar, tab) } }
+    for bar in all().compactMap({ $0 as? Tabs }) { if let tab = bar.tabs.first(where: { $0.flex.id == id }) { return (bar, tab) } }
     return nil
   }
   private func find(_ c: [String: Any]) throws -> Control {
     let id = c["id"] as! String
-    for view in [top, window.rootViewController!.view!] { if let found = all(view).lazy.compactMap({ $0 as? Control }).first(where: { $0.flex.id == id }) { return found } }
+    for view in fronts + [window.rootViewController!.view!] { if let found = all(view).lazy.compactMap({ $0 as? Control }).first(where: { $0.flex.id == id }) { return found } }
     throw Fail("not on screen: \(id)")
   }
   private func menuOf(_ c: [String: Any]) throws -> [UIMenuElement] {
     let id = c["id"] as! String
-    if let entry = pages(top).lazy.compactMap({ $0.entry(id) }).first { return menuItems(entry.js.invokeMethod("menu", withArguments: [])) }
+    if let entry = pages.lazy.compactMap({ $0.entry(id) }).first { return menuItems(entry.js.invokeMethod("menu", withArguments: [])) }
     let items = menuItems(try reachable(c).flex.openMenu())
     if items.isEmpty { throw Fail("no menu") }
     return items
@@ -251,11 +262,15 @@ final class Driver {
   private func reachable(_ c: [String: Any]) throws -> Control {
     let view = try find(c), seen = visible(view)
     if let pane = Covers.shown.last as? Pane, !view.isDescendant(of: pane.controller.view) { throw Fail("\(c["id"]!) is behind a dialog") }
+    if !(Covers.shown.last is Pane), let drawer = Covers.shown.lazy.compactMap({ $0 as? Drawer }).first, drawer.covering, !view.isDescendant(of: drawer.controller.view) { throw Fail("\(c["id"]!) is behind the drawer") }
     if view.window == nil || seen.isEmpty { throw Fail("\(c["id"]!) is off screen") }
     // A finger goes straight through a switch that is off limits, so what lies behind it says nothing
     if let control = view as? UIControl, !control.isEnabled { throw Fail("\(c["id"]!) is disabled") }
     let hit = window.hitTest(CGPoint(x: seen.midX, y: seen.midY), with: nil)
-    guard let hit, hit === view || hit.isDescendant(of: view) else {
+    let within = { (hit: UIView?) in hit.map { $0 === view || $0.isDescendant(of: view) } ?? false }
+    // Something the app adds itself, such as a map, may well have something over its middle: a finger then takes the part that is free
+    let aside = !(view is Box || view is UIControl) && [0.25, 0.75].contains { within(window.hitTest(CGPoint(x: seen.midX, y: seen.minY + seen.height * $0), with: nil)) }
+    guard within(hit) || aside else {
       let path = sequence(first: hit, next: { $0?.superview }).prefix(6).map { v in v.map { "\(type(of: $0))#\(($0 as? Control)?.flex.id ?? "")\($0.frame)" } ?? "none" }
       throw Fail("\(c["id"]!) cannot be touched; the finger would land on \(path.joined(separator: " ← "))", passing: true)
     }
@@ -270,11 +285,14 @@ final class Driver {
       if let alert = cover as? Alert {
         return ["type": "alert", "id": alert.flex.id as Any, "text": alert.title, "value": alert.detail, "frame": frame, "children": alert.buttons.map { ["type": "button", "id": $0.id, "text": $0.title, "frame": frame, "children": [Any]()] }]
       }
+      if let drawer = cover as? Drawer {
+        return ["type": "drawer", "id": drawer.flex.id as Any, "value": Double(drawer.at) ?? drawer.at, "frame": frame, "children": drawer.content.subviews.compactMap(describe)]
+      }
       let pane = cover as! Pane
       return ["type": pane.kind, "id": pane.flex.id as Any, "text": pane.title, "frame": frame, "children": pane.content.subviews.compactMap(describe)]
     }
     let root = window.rootViewController!.view!
-    return ["type": "window", "text": pages(root).last?.title ?? "", "value": "", "enabled": [Any](), "frame": [0, 0, window.bounds.width, window.bounds.height], "children": root.subviews.compactMap(describe) + covers]
+    return ["type": "window", "text": all(root).lazy.compactMap { $0 as? Page }.last?.title ?? "", "value": "", "enabled": [Any](), "frame": [0, 0, window.bounds.width, window.bounds.height], "children": root.subviews.compactMap(describe) + covers]
   }
   private func describe(_ view: UIView) -> [String: Any]? {
     guard let control = view as? Control, !view.isHidden, !(view is Cover), !control.flex.leaving else { return nil }

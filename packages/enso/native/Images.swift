@@ -193,9 +193,9 @@ private func sampleMovie() -> Data {
 }
 #endif
 
-final class Picture: PView, Control {
+final class Picture: PView, Lettered {
   let flex = Flex()
-  private var source = "", fallback = "", size: CGFloat = 13, color = "label", radius: CGFloat = 0, blur = false, animated = false
+  private var source = "", fallback = "", size: CGFloat = 13, weight = PFont.Weight.medium, color = "label", radius: CGFloat = 0, blur = false, animated = false
   private var wanted = ""
   /// The source that could not be fetched: the icon in its place stays until another image is set
   private var missing = ""
@@ -209,7 +209,7 @@ final class Picture: PView, Control {
   override var isFlipped: Bool { true }
   override func hitTest(_ point: NSPoint) -> NSView? { nil }
   override func layout() { super.layout(); refresh() }
-  private func symbolImage(_ name: String) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: .medium)) }
+  private func symbolImage(_ name: String) -> NSImage? { NSImage(systemSymbolName: name, accessibilityDescription: nil)?.withSymbolConfiguration(.init(pointSize: size, weight: weight)) }
   private func dye(_ color: NSColor) { symbol.contentTintColor = color }
   #else
   private lazy var symbol: UIImageView = { let v = UIImageView(); v.contentMode = .center; addSubview(v); return v }()
@@ -222,7 +222,7 @@ final class Picture: PView, Control {
     registerForTraitChanges([UITraitUserInterfaceStyle.self]) { (view: Picture, _) in if view.empty { view.paper.backgroundColor = view.blank } }
   }
   override func layoutSubviews() { super.layoutSubviews(); refresh() }
-  private func symbolImage(_ name: String) -> UIImage? { UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)) }
+  private func symbolImage(_ name: String) -> UIImage? { UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: legible(size), weight: weight.symbolWeight())) }
   private func dye(_ color: UIColor) { symbol.tintColor = color }
   #endif
   required init?(coder: NSCoder) { fatalError() }
@@ -242,6 +242,7 @@ final class Picture: PView, Control {
     case "source": source = value as? String ?? ""; missing = ""
     case "fallback": fallback = value as? String ?? ""
     case "size": size = points(value)
+    case "weight": weight = textWeight(value)
     case "color": color = value as? String ?? "label"
     case "radius": radius = number(value); paper.cornerRadius = radius; paper.cornerCurve = .continuous
     case "blur": blur = value as? Bool ?? false
@@ -253,12 +254,13 @@ final class Picture: PView, Control {
   }
   func natural(_ maxWidth: CGFloat) -> CGSize { source.hasPrefix("symbol:") ? symbol.intrinsicContentSize : CGSize(width: size, height: size) }
 
+  func restyle() { refresh() }
   private var drawn = ""
   private func refresh() {
     // The icon: either one was asked for, or it stands in for a missing image
     let icon = source.hasPrefix("symbol:") ? source : (source.isEmpty || source == missing) && !fallback.isEmpty ? "symbol:\(fallback)" : ""
     if icon.isEmpty { if !drawn.isEmpty { symbol.isHidden = true; drawn = "" } } else {
-      let look = "\(icon) \(size) \(color) \(accents)"
+      let look = "\(icon) \(legible(size)) \(weight.rawValue) \(color) \(accents)"
       if look != drawn {
         drawn = look
         symbol.isHidden = false

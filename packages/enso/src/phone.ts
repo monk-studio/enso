@@ -3,9 +3,9 @@
 
 import { Context } from "effect"
 import { type Built as Made, type Handler, maker, type Value } from "./controls"
-import type { PanelProps, ToolbarAction } from "./kit"
+import type { IconButtonProps, Menu, PanelProps, ToolbarAction } from "./kit"
 import type { Child, HostOps } from "./render"
-import type { BoxProps } from "./ui"
+import type { BoxProps, ButtonProps, Color } from "./ui"
 
 export * from "./kit"
 
@@ -13,6 +13,7 @@ export class Phone extends Context.Service<Phone, HostOps>()("enso/Phone") {}
 type Built<P, C extends ReadonlyArray<unknown> = []> = Made<Phone, P, C>
 const make = maker(Phone)
 
+export interface Edges { readonly top: number; readonly left: number; readonly bottom: number; readonly right: number }
 /**
  * The whole screen: put it at the very outside. Its children lie on top of one another and reach every edge, under the status bar and all;
  * tabs and stacks keep clear of those by themselves, a box does with `belowToolbar`.
@@ -26,6 +27,15 @@ export const screen = <P extends {
   awake?: Value<boolean>
   /** Whether there is room for more than an iPhone shows. An iPad window can change from one to the other at any time */
   onWide?: Handler<boolean>
+  /** How much of each edge the system covers with the status bar, the home indicator and the camera */
+  onEdges?: Handler<Edges>
+  /**
+   * With this, text grows and shrinks with the size the user set for the whole system, and this is told how large body text is now compared to normal (1).
+   * Whatever gives rows and boxes a fixed height has to follow. Without it, text keeps its size
+   */
+  onScale?: Handler<number>
+  /** Its own size, at the start and on every change */
+  onResize?: Handler<{ readonly width: number; readonly height: number }>
 }, C extends ReadonlyArray<Child>>(props: P, ...children: C): Built<P, C> => make("screen")(props, ...children)
 
 /**
@@ -50,6 +60,9 @@ export type BarItem = (ToolbarAction & { readonly picture?: string; readonly mai
 export const stack = <P extends { id?: string; onBack: Handler<number> }, C extends ReadonlyArray<Child>>(props: P, ...pages: C): Built<P, C> => make("stack")(props, ...pages)
 /** One page of a stack: a title and buttons at the top, its content below them. A scroller in it runs on under the bars by itself; anything else uses `belowToolbar` */
 export const page = <P extends {
+  /** Without the system's bar at the top, for a page that draws its own header. Going back with a swipe still works. Pages of one stack should all have it or all not: a bar that comes and goes makes them jump */
+  bare?: boolean
+  background?: Color
   id?: string; title?: Value<string>; subtitle?: Value<string>
   /** Buttons on the right and on the left */
   actions?: Value<ReadonlyArray<BarItem>>; leading?: Value<ReadonlyArray<BarItem>>
@@ -64,6 +77,29 @@ export const pane = <const P extends Omit<BoxProps, "width"> & {
   /** Without the title and the button that closes it, for content that has its own */
   readonly bare?: boolean
 }, C extends ReadonlyArray<Child>>(props: P, ...children: C): Built<P, C> => make("pane")(props, ...children)
+
+/**
+ * A sheet that is part of the screen, like the one in Maps: it rests at one of its heights, never goes away, and leaves what is behind it within reach.
+ * A height is a number of points, "medium" (half the screen) or "large", from low to high. `at` says where it rests; onMove is told where the user let go of it, and `at` has to follow.
+ * It rises with what comes into it: a page pushed at the same moment is there at once.
+ */
+export const drawer = <const P extends {
+  id?: string
+  heights: ReadonlyArray<number | "medium" | "large">
+  at: Value<P["heights"][number]>
+  onMove: Handler<P["heights"][number]>
+  /** Up to this height, what is behind can still be touched and is not dimmed */
+  behind: P["heights"][number]
+  background?: Color
+}, C extends ReadonlyArray<Child>>(props: P, ...children: C): Built<P, C> => make("drawer")(props, ...children)
+
+/** A panel that floats above what is behind it, such as one at the side where there is no need for a drawer. Its corners run parallel to those of the screen where it is close to them */
+export const card = <P extends { id?: string; background: Color; width?: Value<number>; height?: Value<number>; grow?: number }, C extends ReadonlyArray<Child>>(props: P, ...children: C): Built<P, C> => make("card")(props, ...children)
+
+/** A round button of glass with only an icon, for what floats above other content */
+export const glassButton = <P extends Omit<IconButtonProps, "color">>(props: P): Built<P> => make("icon-button")({ size: "large", weight: "regular", ...props, glass: true })
+/** A button that opens a menu */
+export const menuButton = <P extends Omit<ButtonProps, "onPress"> & { readonly menu: Menu }>(props: P, label: Value<string>): Built<P> => make("button")({ ...props, text: label })
 
 /** The system's own question. destructive marks the button that takes something away. Whichever is pressed has to take the question off the screen */
 export const alert = <P extends {

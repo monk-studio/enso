@@ -16,10 +16,22 @@ class Holder: UIViewController {
     if let content { root.addSubview(content) }
   }
   required init?(coder: NSCoder) { fatalError() }
-  override func loadView() { root.backgroundColor = .systemBackground; view = root }
+  /// What shows wherever the content does not
+  var paper = UIColor.systemBackground { didSet { root.backgroundColor = paper } }
+  /// Draws its own header, so the system keeps no room for one: not at the top, and not in a column at the side as on an iPhone Duo
+  var bare = false { didSet { root.bare = bare } }
+  override func loadView() { root.backgroundColor = paper; view = root }
+  @available(iOS 27.1, *)
+  override var preferredVerticalBarBehavior: UIVerticalBarBehavior { bare ? .disabled : .automatic }
+  /// Pages that fill it have the say. Those in a card at the side have not: the column is not theirs
+  @available(iOS 27.1, *)
+  override var childForPreferredVerticalBarBehavior: UIViewController? { filling }
+  private var filling: UIViewController? { children.last { ($0 as? UINavigationController)?.viewControllers.isEmpty != true && $0.view.convert($0.view.bounds, to: view).size == view.bounds.size } }
+  private weak var filled: UIViewController?
   /// What scrolls under the bars: those shrink and blur along with it
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
+    if filling !== filled { filled = filling; if #available(iOS 27.1, *) { setNeedsUpdateOfVerticalBarConfiguration() } }
     let scroll = children.isEmpty ? Holder.scroller(in: root) : nil
     if contentScrollView(for: .top) !== scroll { setContentScrollView(scroll) }
   }
@@ -51,11 +63,11 @@ private extension UIView {
 final class Screen: UIView, Edged, Wrapper {
   let content = Box(.overlay)
   var flex: Flex { content.flex }
-  private var scheme = UIUserInterfaceStyle.unspecified, told: Bool?
+  private var scheme = UIUserInterfaceStyle.unspecified, told: Bool?, edges: UIEdgeInsets?
   init() {
     super.init(frame: .zero)
     addSubview(content)
-    registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (view: Screen, _) in view.tell() }
+    registerForTraitChanges([UITraitHorizontalSizeClass.self, UITraitPreferredContentSizeCategory.self]) { (view: Screen, _) in view.tell() }
   }
   required init?(coder: NSCoder) { fatalError() }
   func set(_ key: String, _ value: Any) -> Bool {
@@ -73,11 +85,23 @@ final class Screen: UIView, Edged, Wrapper {
     window?.tintColor = accentColor
     tell()
   }
-  /// Whether there is room for more than an iPhone shows
+  override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); tell() }
   func tell() {
-    guard let window, let handler = flex.handlers["onWide"] else { return }
+    guard let window else { return }
+    if let handler = flex.handlers["onEdges"], safeAreaInsets != edges {
+      edges = safeAreaInsets
+      handler(["top": Double(safeAreaInsets.top), "left": Double(safeAreaInsets.left), "bottom": Double(safeAreaInsets.bottom), "right": Double(safeAreaInsets.right)])
+    }
+    if let handler = flex.handlers["onScale"], TextScale.follow(window.traitCollection.preferredContentSizeCategory) {
+      handler(TextScale.factor)
+      for case let view? in [window.rootViewController?.view] + Covers.shown.map({ $0.controller.view }) {
+        view.updateTraitsIfNeeded() // what is inside hears of the new size only after the screen does, and would go back to the old one
+        TextScale.redraw(view)
+      }
+    }
+    // Whether there is room for more than an iPhone shows
     let wide = window.traitCollection.horizontalSizeClass == .regular
-    if wide != told { told = wide; handler(wide) }
+    if let handler = flex.handlers["onWide"], wide != told { told = wide; handler(wide) }
   }
   func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
 }
@@ -223,10 +247,30 @@ final class Stack: UIView, Edged, Keeper, UINavigationControllerDelegate {
     }
     let have = nav.viewControllers, want = pages.map(\.holder), same = zip(have, want).prefix { $0 === $1 }.count
     if same == have.count, same == want.count { return }
-    let animated = !have.isEmpty && UIView.areAnimationsEnabled
+    // A page that comes in while its drawer rises comes at once: halfway through, it would still have the height from before
+    let rising = sequence(first: superview, next: { $0?.superview }).lazy.compactMap { ($0 as? Drawer.Inside)?.drawer }.first?.rising == true
+    let animated = !have.isEmpty && !rising && UIView.areAnimationsEnabled
+    if have.isEmpty { top(want.last, animated: false) }
     if same == have.count, want.count == same + 1 { nav.pushViewController(want[same], animated: animated) }
     else if same == want.count, same > 0 { nav.popToViewController(want[same - 1], animated: animated) }
     else { nav.setViewControllers(want, animated: animated && want.last !== have.last) }
+  }
+  func navigationController(_ nav: UINavigationController, willShow controller: UIViewController, animated: Bool) { top(controller, animated: animated) }
+  private weak var usual: UIGestureRecognizerDelegate?
+  /// Allows the swipe wherever there is a page to go back to
+  private final class Swipes: NSObject, UIGestureRecognizerDelegate {
+    unowned let nav: UINavigationController
+    init(_ nav: UINavigationController) { self.nav = nav }
+    func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool { nav.viewControllers.count > 1 && nav.transitionCoordinator == nil }
+  }
+  private lazy var swipes = Swipes(nav)
+  /// A page without a bar hides the system's. That also turns off going back with a swipe, so it is turned on again here
+  private func top(_ controller: UIViewController?, animated: Bool) {
+    let bare = (controller as? Holder)?.bare == true
+    if nav.isNavigationBarHidden != bare { nav.setNavigationBarHidden(bare, animated: animated) }
+    guard let edge = nav.interactivePopGestureRecognizer, let content = nav.interactiveContentPopGestureRecognizer else { return }
+    if bare, edge.delegate !== swipes { usual = edge.delegate; edge.delegate = swipes; content.delegate = swipes }
+    else if !bare, edge.delegate === swipes { edge.delegate = usual; content.delegate = usual }
   }
   /// The user went back by hand. A swipe that was called off does not get here
   func navigationController(_ nav: UINavigationController, didShow controller: UIViewController, animated: Bool) {
@@ -263,6 +307,8 @@ final class Page: UIView, Wrapper, Lists {
     switch key {
     case "title": title = value as? String ?? ""; item.title = title
     case "subtitle": item.subtitle = value as? String
+    case "bare": holder.bare = value as? Bool ?? false
+    case "background": holder.paper = platformColor(value as? String ?? "")
     default: return content.set(key, value)
     }
     return true
@@ -332,10 +378,11 @@ enum Covers {
   static func soon() { DispatchQueue.main.async(execute: catchUp) }
   private static func catchUp() {
     if busy { return }
-    let same = zip(wanted, shown).prefix { $0 === $1 }.count, animated = UIView.areAnimationsEnabled
+    let same = zip(wanted, shown).prefix { $0 === $1 }.count
+    let moves = { (cover: Cover) in UIView.areAnimationsEnabled && !(cover is Drawer) } // a drawer belongs to the screen, and is there with it
     let done = { busy = false; catchUp() }
     if shown.count > same {
-      let under = shown[same].controller.presentingViewController
+      let under = shown[same].controller.presentingViewController, animated = moves(shown[same])
       shown.removeLast(shown.count - same)
       guard let under else { return catchUp() }
       busy = true
@@ -345,7 +392,7 @@ enum Covers {
       guard let from = shown.last?.controller ?? next.window?.rootViewController else { return }
       busy = true
       shown.append(next)
-      from.present(next.controller, animated: animated, completion: done)
+      from.present(next.controller, animated: moves(next), completion: done)
     }
   }
   /// The user closed it, and with it whatever it had opened
@@ -425,6 +472,95 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     asked()
     Covers.soon() // if JS keeps it all the same, it comes back
   }
+}
+
+/// A sheet that is part of the screen: it rests at one of a few heights and never goes away, and what is behind it stays within reach
+final class Drawer: UIView, Cover, Wrapper, UISheetPresentationControllerDelegate {
+  let content = Box(.overlay)
+  var flex: Flex { content.flex }
+  /// The content is drawn there; this view itself stays where JS put it and shows nothing
+  final class Inside: UIView, Edged, Wrapper {
+    unowned let drawer: Drawer
+    var content: Box { drawer.content }
+    var flex: Flex { drawer.content.flex }
+    init(_ drawer: Drawer) { self.drawer = drawer; super.init(frame: .zero); addSubview(drawer.content) }
+    required init?(coder: NSCoder) { fatalError() }
+    func set(_ key: String, _ value: Any) -> Bool { false }
+    func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+  }
+  private lazy var holder = Holder(Inside(self))
+  /// A height is a number, "medium" or "large"; written out, it is also its name
+  private(set) var heights: [Any] = []
+  private(set) var at = ""
+  private var behind = ""
+  private typealias Name = UISheetPresentationController.Detent.Identifier
+  private static func name(_ height: String) -> Name { height == "medium" ? .medium : height == "large" ? .large : Name(height) }
+  private static func said(_ height: Any) -> String { height as? String ?? "\(Int(number(height)))" }
+  private(set) lazy var controller: UIViewController = {
+    holder.modalPresentationStyle = .pageSheet
+    holder.isModalInPresentation = true
+    // The system asks before the pages are in place, and what it then keeps free at the side it does not give back
+    holder.bare = Drawer.pages(in: content)?.last?.holder.bare ?? false
+    let sheet = holder.sheetPresentationController!
+    sheet.delegate = self
+    sheet.detents = heights.map { height in
+      switch Drawer.said(height) {
+      case "medium": return .medium()
+      case "large": return .large()
+      case let name: return .custom(identifier: Name(name)) { _ in number(height) }
+      }
+    }
+    sheet.selectedDetentIdentifier = Drawer.name(at)
+    sheet.largestUndimmedDetentIdentifier = behind.isEmpty ? nil : Drawer.name(behind)
+    sheet.prefersGrabberVisible = true
+    return holder
+  }()
+
+  private static func pages(in view: UIView) -> [Page]? { (view as? Stack)?.pages ?? view.subviews.lazy.compactMap { pages(in: $0) }.first }
+
+  init() { super.init(frame: .zero); flex.detached = true; isHidden = true }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "heights": heights = value as? [Any] ?? []
+    case "at": move(to: Drawer.said(value))
+    case "behind": behind = Drawer.said(value)
+    case "background": holder.paper = platformColor(value as? String ?? "")
+    default: return content.set(key, value)
+    }
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { .zero }
+  override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { Covers.open(self) } }
+
+  private var rose = -1.0
+  /// JS has only just sent it higher
+  var rising: Bool { CACurrentMediaTime() - rose < 0.1 }
+  private func place(_ height: String) -> Int { heights.firstIndex { Drawer.said($0) == height } ?? 0 }
+  private func move(to next: String) {
+    if next == at { return }
+    let up = !at.isEmpty && place(next) > place(at)
+    at = next
+    guard window != nil, let sheet = holder.sheetPresentationController, holder.presentingViewController != nil else { return }
+    if up { rose = CACurrentMediaTime() }
+    let go = { sheet.selectedDetentIdentifier = Drawer.name(next) }
+    if UIView.areAnimationsEnabled { sheet.animateChanges(go) } else { go() }
+  }
+  /// The user let go of it at another height
+  func sheetPresentationControllerDidChangeSelectedDetentIdentifier(_ sheet: UISheetPresentationController) {
+    guard let height = heights.first(where: { Drawer.name(Drawer.said($0)) == sheet.selectedDetentIdentifier }) else { return }
+    at = Drawer.said(height)
+    flex.handlers["onMove"]?(height)
+  }
+  /// What dragging it there does; tests cannot drag the system's sheet
+  func drag(to height: String) -> Bool {
+    guard heights.contains(where: { Drawer.said($0) == height }), let sheet = holder.sheetPresentationController else { return false }
+    sheet.selectedDetentIdentifier = Drawer.name(height)
+    sheetPresentationControllerDidChangeSelectedDetentIdentifier(sheet)
+    return true
+  }
+  /// Nothing behind it can be touched when it is this high
+  var covering: Bool { behind.isEmpty || place(at) > place(behind) }
 }
 
 /// The system's own question

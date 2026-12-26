@@ -27,8 +27,8 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | `@monk-studio/enso` | Signals, components, lists, paging, and the controls every platform has |
 | `…/kit` | Controls macOS and iOS share: long lists, menus, sliders, sheets, images and more; `custom` plugs in an app's own |
 | `…/mac` | `…/kit`, and what only macOS has: the toolbar, windows, the menu bar |
-| `…/phone` | `…/kit`, and what only iOS has: tabs, pages, the bar above the tabs, alerts |
-| `…/system` | Interfaces to the system: network, storage, keychain, database, files, notifications, in-app purchases |
+| `…/phone` | `…/kit`, and what only iOS has: tabs, pages, a drawer that stays, cards, the bar above the tabs, alerts |
+| `…/system` | Interfaces to the system: network, storage, UserDefaults, iCloud's key-value store, files in the app, keychain, database, files, links, sharing, notifications, in-app purchases |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
 | `…/faults` | What a report of an unexpected error looks like |
 | `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
@@ -37,7 +37,9 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 
 The web has only the basic controls so far. What is in `…/kit`, `…/mac` and `…/phone` does not exist there yet.
 
-The native side needs macOS 14 or iOS 26. Text on iOS does not follow the system's text size yet. Give a size a name (`size: "small"`) rather than a number and each platform uses its own.
+The native side needs macOS 14 or iOS 26. Give a size a name (`size: "small"`) rather than a number and each platform uses its own.
+
+On iOS, text follows the text size chosen in Settings once the app's `screen` has an `onScale`. That tells it how much larger text is now, for whatever has a height of its own, such as the rows of a list.
 
 Between the framework and a platform there are only four operations: create, set a property, insert, remove (`HostOps` in `src/render.ts`).
 
@@ -52,6 +54,10 @@ EnsoApp(size: CGSize(width: 480, height: 560)).run()
 `controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with a sidebar, starts a `Bridge` itself, as Finer Mac does.
 
 When a Mac app quits, every Scope is closed first. An iOS app in the background can be ended without a word, and then no Scope is: save whatever has to survive in `Shell.resting`, which runs each time the app leaves the screen. The simulated computer in `…/testing-system` leaves the screen with `shell.rest()`.
+
+An Enso version can replace an app that was written in SwiftUI: keep the bundle id, and Enso takes over the scene that iOS remembers from the old version. (Replacing a UIKit app has not been tried.) Check that by installing the new build over the old one; a fresh install does not show it.
+
+With pnpm, the files in an app's `node_modules/@monk-studio/enso` are hard links: what an editor saves in place here is there at once. After a new file, or a tool that replaces files, run `pnpm update @monk-studio/enso`; `pnpm install`, even with `--force`, does not notice.
 
 Finer Mac has an Xcode project like that, but is older and still uses npm:
 
@@ -114,4 +120,4 @@ pnpm test:mac
 pnpm test:ios
 ```
 
-The last two build the real app and run the same scenarios on it: `example/tasks.test.ts` everywhere, `example/phone.test.ts` for tabs, pages and sheets. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).
+The last two build the real app and run the same scenarios on it: `example/tasks.test.ts` everywhere, `example/phone.test.ts` for tabs, pages and sheets, `example/drawer.test.ts` for a drawer over other content, links and the text size. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).

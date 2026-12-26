@@ -78,11 +78,68 @@ enum Words {
   static func say(_ english: String, _ part: String = "") -> String { (all[english] ?? english).replacingOccurrences(of: "%@", with: part) }
 }
 
+/// Small values the system keeps for the app, as property lists: this device's defaults, and the ones iCloud carries to the user's other devices.
+/// Tests have both in the folder of the test, so nothing real is touched
+final class Values {
+  static let defaults = Values(cloud: false), cloud = Values(cloud: true)
+  private let inCloud: Bool
+  private init(cloud: Bool) { inCloud = cloud }
+  #if DRIVER
+  private var name: String { inCloud ? "cloud" : "defaults" }
+  func load(_ key: String) -> Any? { Disk.shared.load("\(name) \(key)").flatMap { try? JSONSerialization.jsonObject(with: Data($0.utf8), options: .fragmentsAllowed) } }
+  func save(_ key: String, _ value: Any?) {
+    Disk.shared.save("\(name) \(key)", value.flatMap { try? JSONSerialization.data(withJSONObject: $0, options: .fragmentsAllowed) }.map { String(decoding: $0, as: UTF8.self) })
+  }
+  func listen(_ heard: @escaping (Bool) -> Void) {}
+  #else
+  private let store = NSUbiquitousKeyValueStore.default
+  func load(_ key: String) -> Any? { inCloud ? store.object(forKey: key) : UserDefaults.standard.object(forKey: key) }
+  func save(_ key: String, _ value: Any?) {
+    if inCloud { if let value { store.set(value, forKey: key) } else { store.removeObject(forKey: key) } } else { UserDefaults.standard.set(value, forKey: key) }
+  }
+  /// Another device changed something. first: this device has only just got to know what is in iCloud
+  func listen(_ heard: @escaping (Bool) -> Void) {
+    NotificationCenter.default.addObserver(forName: NSUbiquitousKeyValueStore.didChangeExternallyNotification, object: store, queue: .main) { note in
+      heard(note.userInfo?[NSUbiquitousKeyValueStoreChangeReasonKey] as? Int == NSUbiquitousKeyValueStoreInitialSyncChange)
+    }
+    store.synchronize()
+  }
+  #endif
+}
+
+/// Addresses the app is opened with. Those that arrive before JS listens wait for it
+enum Links {
+  private static var waiting: [String] = []
+  static var heard: ((String) -> Void)? { didSet { let all = waiting; waiting = []; for one in all { heard?(one) } } }
+  static func arrive(_ url: URL) { if let heard { heard(url.absoluteString) } else { waiting.append(url.absoluteString) } }
+}
+
 /// The clipboard and other apps. Tests only take notes and leave the user's alone
 enum Outside {
+  /// Offers the user everywhere this could go. from is the control it comes out of
+  static func share(_ text: String, from: PView?) {
+    let what: Any = URL(string: text).flatMap { $0.scheme == nil ? nil : $0 } ?? text
+    #if DRIVER
+    shared.append(text)
+    #elseif os(macOS)
+    guard let from = from ?? NSApp.keyWindow?.contentView else { return }
+    NSSharingServicePicker(items: [what]).show(relativeTo: from.bounds, of: from, preferredEdge: .minY)
+    #else
+    guard let window = from?.window ?? Outside.window, var top = window.rootViewController else { return }
+    while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
+    let sheet = UIActivityViewController(activityItems: [what], applicationActivities: nil), source = from ?? window
+    sheet.popoverPresentationController?.sourceView = source // where there is room for it, it points at the button
+    sheet.popoverPresentationController?.sourceRect = source.bounds
+    top.present(sheet, animated: true)
+    #endif
+  }
+  #if os(iOS)
+  private static var window: UIWindow? { UIApplication.shared.connectedScenes.lazy.compactMap { ($0 as? UIWindowScene)?.windows.first }.first }
+  #endif
   #if DRIVER
   static var copied: String?
   static var opened: [String] = []
+  static var shared: [String] = []
   static func copy(_ text: String) { copied = text }
   static func open(_ url: URL) { opened.append(url.absoluteString) }
   #elseif os(macOS)

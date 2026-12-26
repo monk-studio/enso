@@ -75,6 +75,7 @@ final class Bridge {
       case "password": view = Secret()
       case "toggle": view = Toggle()
       case "image": view = Picture()
+      case "hairline": view = Hairline()
       default:
         var made = controls[type]?()
         #if os(macOS)
@@ -171,6 +172,12 @@ final class Bridge {
     let words: @convention(block) () -> [String] = { [Words.language, Words.file] }
     let copy: @convention(block) (String) -> Void = { Outside.copy($0) }
     let openUrl: @convention(block) (String) -> Void = { URL(string: $0).map(Outside.open) }
+    let share: @convention(block) (String, String) -> Void = { [unowned self] text, id in Outside.share(text, from: id.isEmpty ? nil : find(id)) }
+    let onLink: @convention(block) (JSValue) -> Void = { heard in Links.heard = { heard.call(withArguments: [$0]) } }
+    let resource: @convention(block) (String) -> String? = { name in Bundle.main.url(forResource: name, withExtension: nil).flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
+    let loadKept: @convention(block) (Bool, String) -> Any? = { ($0 ? Values.cloud : Values.defaults).load($1) }
+    let saveKept: @convention(block) (Bool, String, JSValue) -> Void = { ($0 ? Values.cloud : Values.defaults).save($1, $2.isNull ? nil : $2.isBoolean ? $2.toBool() : $2.toObject()) }
+    let listenCloud: @convention(block) (JSValue) -> Void = { heard in Values.cloud.listen { heard.call(withArguments: [$0]) } }
     let dress: @convention(block) (JSValue) -> Void = { react in
       Dress.headers = { react.call(withArguments: [$0])?.toDictionary() as? [String: String] ?? [:] }
     }
@@ -199,6 +206,8 @@ final class Bridge {
     expose("database", database); expose("databaseDrop", databaseDrop); expose("databaseSize", databaseSize)
     expose("fileFetch", fileFetch); expose("cancelFetch", cancelFetch); expose("fileMove", fileMove); expose("fileRemove", fileRemove)
     expose("about", about); expose("words", words); expose("copy", copy); expose("openUrl", openUrl); expose("dress", dress)
+    expose("share", share); expose("onLink", onLink); expose("resource", resource)
+    expose("loadKept", loadKept); expose("saveKept", saveKept); expose("listenCloud", listenCloud)
     expose("notifyAllowed", notifyAllowed); expose("notify", notify); expose("picturesSize", picturesSize); expose("picturesClear", picturesClear)
     expose("shopProducts", shopProducts); expose("shopBuy", shopBuy); expose("shopBought", shopBought); expose("shopListen", shopListen); expose("shopReview", shopReview)
     expose("fileSize", fileSize); expose("fileUrl", fileUrl); expose("networkListen", networkListen)
@@ -238,7 +247,7 @@ final class Bridge {
       flex.handlers[key] = { value.call(withArguments: [$0]) }
       #if os(iOS)
       if key == "onRefresh" { (view as? Scroll)?.pullable() }
-      if key == "onWide" { (view as? Screen)?.tell() }
+      if ["onWide", "onEdges", "onScale"].contains(key) { (view as? Screen)?.tell() }
       #endif
       return key == "onViewport" || key == "onResize"
     }
@@ -248,7 +257,7 @@ final class Bridge {
     let raw: Any = value.isBoolean ? value.toBool() : value.toObject() as Any
     switch key {
     case "gap": flex.gap = number(raw)
-    case "padding": flex.padding = number(raw)
+    case "padding": flex.padding = Padding(raw)
     case "grow": flex.grow = number(raw)
     case "shrink": flex.shrink = number(raw)
     case "width": flex.width = number(raw)
@@ -277,13 +286,22 @@ final class Bridge {
       #endif
       return false
     default:
-      if let name = raw as? String, name == "accent" || (key == "kind" && ["primary", "plain"].contains(name)) { flex.tints[key] = name } else { flex.tints[key] = nil }
+      if let name = raw as? String, name == "accent" || (key == "kind" && ["primary", "plain", "glass-primary"].contains(name)) { flex.tints[key] = name } else { flex.tints[key] = nil }
       if !view.set(key, raw) { Faults.note("UnknownProperty", "native does not know this property", on: view, key) }
-      return ["text", "size", "weight", "lines", "symbol", "kind", "offset", "reveal", "sideways", "options"].contains(key)
+      return ["text", "size", "weight", "lines", "symbol", "kind", "large", "serif", "offset", "reveal", "sideways", "options"].contains(key)
     }
     return true
   }
 
+  /// The control with this identifier that is on screen
+  private func find(_ id: String) -> PView? {
+    func look(_ view: PView) -> PView? {
+      if (view as? Control)?.flex.id == id, seen(view) { return view }
+      for child in inside(view) { if let found = look(child) { return found } }
+      return nil
+    }
+    return [front, root, sidebar].lazy.compactMap(look).first
+  }
   private func release(_ view: PView) {
     if let flex = (view as? Control)?.flex { flex.handlers = [:]; flex.menu = nil; flex.swipe = nil }
     inside(view).forEach(release)

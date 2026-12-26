@@ -20,6 +20,27 @@ func points(_ value: Any) -> CGFloat {
   #endif
 }
 
+/// Room inside a container, written as in CSS: one number for every side, [vertical, horizontal], or [top, horizontal, bottom]
+struct Padding {
+  var top: CGFloat = 0, side: CGFloat = 0, bottom: CGFloat = 0
+  init(_ value: Any = 0) {
+    let all = (value as? [Any])?.map(number) ?? [number(value)]
+    top = all[0]
+    side = all.count > 1 ? all[1] : top
+    bottom = all.count > 2 ? all[2] : top
+  }
+  var height: CGFloat { top + bottom }
+}
+
+/// The size this text is drawn at. On iOS it follows the size the user set for all text, if the app lets it (onScale of `screen`)
+func legible(_ size: CGFloat) -> CGFloat {
+  #if os(macOS)
+  size
+  #else
+  TextScale.size(size)
+  #endif
+}
+
 final class Box: Surface, Control {
   enum Kind { case column, row, overlay, free }
   let kind: Kind
@@ -99,15 +120,15 @@ final class Box: Surface, Control {
 
   func natural(_ maxWidth: CGFloat) -> CGSize {
     if kind == .free { return CGSize(width: maxWidth, height: flex.height ?? 0) }
-    let items = items, p = flex.padding * 2, inner = max(0, maxWidth - p)
+    let items = items, p = flex.padding.side * 2, q = flex.padding.height, inner = max(0, maxWidth - p)
     let sizes = items.map { measure($0, inner) }
-    let widest = (sizes.map(\.width).max() ?? 0) + p, tallest = (sizes.map(\.height).max() ?? 0) + p
+    let widest = (sizes.map(\.width).max() ?? 0) + p, tallest = (sizes.map(\.height).max() ?? 0) + q
     switch kind {
-    case .column: return CGSize(width: widest, height: sizes.reduce(0) { $0 + $1.height } + gaps(items.count) + p)
+    case .column: return CGSize(width: widest, height: sizes.reduce(0) { $0 + $1.height } + gaps(items.count) + q)
     case .overlay: return CGSize(width: widest, height: tallest)
     default:
       let heights = zip(items, widths(items, inner)).map { measure($0, $1).height }
-      return CGSize(width: min(maxWidth, sizes.reduce(0) { $0 + $1.width } + gaps(items.count) + p), height: (heights.max() ?? 0) + p)
+      return CGSize(width: min(maxWidth, sizes.reduce(0) { $0 + $1.width } + gaps(items.count) + p), height: (heights.max() ?? 0) + q)
     }
   }
 
@@ -127,10 +148,10 @@ final class Box: Surface, Control {
     #else
     let bar = flex.belowToolbar ? safeAreaInsets.top : 0, foot = flex.aboveBars ? max(safeAreaInsets.bottom, Keyboard.over(self)) : 0
     #endif
-    let width = max(0, bounds.width - p * 2), height = max(0, bounds.height - p * 2 - bar - foot)
+    let width = max(0, bounds.width - p.side * 2), height = max(0, bounds.height - p.height - bar - foot)
     switch kind {
     case .overlay:
-      for item in items { fitInto(item, CGRect(x: p, y: p + bar, width: width, height: height)) }
+      for item in items { fitInto(item, CGRect(x: p.side, y: p.top + bar, width: width, height: height)) }
       return
     case .free:
       for item in items { fitInto(item, CGRect(x: item.flex.x, y: item.flex.y, width: item.flex.width ?? width, height: item.flex.height ?? 0)) }
@@ -147,7 +168,7 @@ final class Box: Surface, Control {
       main = widths(items, width)
     }
     let rest = max(0, (isColumn ? height : width) - main.reduce(0, +) - gaps(items.count))
-    var at = p + bar, gap = flex.gap
+    var at = isColumn ? p.top + bar : p.side, gap = flex.gap
     switch flex.justify {
     case "center": at += rest / 2
     case "end": at += rest
@@ -162,8 +183,8 @@ final class Box: Surface, Control {
       }
       let offset = flex.align == "center" ? (cross - thick) / 2 : flex.align == "end" ? cross - thick : 0
       fitInto(item, isColumn
-        ? CGRect(x: p + offset, y: at, width: thick, height: length)
-        : CGRect(x: at, y: p + offset, width: length, height: thick))
+        ? CGRect(x: p.side + offset, y: at, width: thick, height: length)
+        : CGRect(x: at, y: p.top + bar + offset, width: length, height: thick))
       at += length + gap
     }
   }
@@ -301,8 +322,13 @@ func measure(_ view: Control, _ maxWidth: CGFloat) -> CGSize {
   return CGSize(width: flex.width ?? ceil(size.width), height: flex.height ?? ceil(size.height))
 }
 
+/// On whole points, so that edges are sharp. What has a whole size keeps it wherever it lands (a dot stays round); anything else is given a little more, never less, or its text would not fit
+private func snap(_ at: CGFloat, _ length: CGFloat) -> (CGFloat, CGFloat) {
+  length == length.rounded() ? ((at + 0.5).rounded(.down), length) : (at.rounded(.down), (at + length).rounded(.up) - at.rounded(.down))
+}
 private func fitInto(_ view: Control, _ frame: CGRect) {
-  let next = frame.integral, before = view.spot
+  let (x, width) = snap(frame.minX, frame.width), (y, height) = snap(frame.minY, frame.height)
+  let next = CGRect(x: x, y: y, width: width, height: height), before = view.spot
   if before != next { view.spot = next }
   // The position is new at once and only the picture slides over from the old one, so clicks and tests see the final position
   let across = before.minX - next.minX, down = before.minY - next.minY, far = hypot(across, down)
@@ -487,7 +513,17 @@ final class Root: Surface {
     // The sides are kept clear in any case: a sidebar floats there, and in landscape the camera is there
     let inset = safeAreaInsets, all = safe && !(view is Edged)
     if view is Edged { return bounds }
-    return bounds.inset(by: UIEdgeInsets(top: all ? inset.top : 0, left: inset.left, bottom: all ? max(inset.bottom, Keyboard.over(self)) : 0, right: inset.right))
+    let side = bare ? sides : inset
+    return bounds.inset(by: UIEdgeInsets(top: all ? inset.top : 0, left: side.left, bottom: all ? max(inset.bottom, Keyboard.over(self)) : 0, right: side.right))
+  }
+  /// The page in it has no bar
+  var bare = false
+  /// What of the sides is really covered. An iPhone Duo keeps a column free for the bar in every stack of pages, also in a card that is nowhere near it
+  private var sides: UIEdgeInsets {
+    guard let window else { return safeAreaInsets }
+    // A page that is sliding in is measured where it will end up
+    let place: UIView = sequence(first: self, next: { $0.superview }).first { $0 is Stack } ?? self, at = place.convert(place.bounds, to: window)
+    return UIEdgeInsets(top: 0, left: min(safeAreaInsets.left, max(0, window.safeAreaInsets.left - at.minX)), bottom: 0, right: min(safeAreaInsets.right, max(0, window.safeAreaInsets.right - (window.bounds.maxX - at.maxX))))
   }
   /// What the system covers changed, and everything that keeps clear of it has to be laid out again
   func stale() {

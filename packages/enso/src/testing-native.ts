@@ -22,6 +22,8 @@ export interface NativeDriver extends Driver {
   /** Quits normally, running all the cleanup */
   quit(): Promise<void>
   scrollBench(id: string, frames: number, step: number): Promise<{ work: number[]; gaps: number[]; refresh: number }>
+  /** Opens the app with this address */
+  open(url: string): Promise<void>
   /** What the app printed; JS exceptions and layout warnings all end up here */
   readonly logs: string[]
 }
@@ -90,6 +92,9 @@ const talk = (from: Readable, to: Writable, ended: Promise<unknown>, leave: () =
     shot: async (path, pane) => { await (shoot?.(path) ?? send("shot", { path, pane })) },
     scrollBench: (id, frames, step) => send("scroll-bench", { id, frames, step }),
     swipe: (id, title) => send("swipe", { id, title }),
+    lift: (id, height) => send("lift", { id, height }),
+    tell: (id, handler, value = null) => send("tell", { id, handler, value }),
+    open: (url) => send("open", { url }),
     refresh: (id) => send("refresh", { id }),
     close: async () => { leave(); await ended },
   }

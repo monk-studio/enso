@@ -16,12 +16,14 @@ const tree: Pick<HostOps, "insert" | "remove"> = {
 const COLORS: Record<string, string> = {
   label: "CanvasText",
   secondary: "color-mix(in srgb, CanvasText 55%, transparent)",
+  tertiary: "color-mix(in srgb, CanvasText 30%, transparent)",
+  fill: "color-mix(in srgb, CanvasText 9%, transparent)",
   accent: "light-dark(#007aff, #0a84ff)",
   danger: "light-dark(#d70015, #ff453a)",
   card: "color-mix(in srgb, CanvasText 6%, Canvas)",
   separator: "color-mix(in srgb, CanvasText 15%, transparent)",
 }
-const color = (c: string) => COLORS[c] ?? c
+const color = (c: string) => COLORS[c] ?? (c.includes("/") ? `light-dark(${c.replace("/", ", ")})` : c)
 const px = (n: unknown) => `${String(n)}px`
 /** Named text sizes, as the Mac has them */
 const SIZES: Record<string, number> = { small: 11, medium: 12, body: 13, large: 17, title: 22 }
@@ -39,6 +41,7 @@ const BASE: Record<string, string> = {
 }
 const KINDS: Record<string, string> = {
   primary: `background:${COLORS.accent};color:#fff`,
+  "glass-primary": `background:${COLORS.accent};color:#fff`,
   plain: `background:none;padding:5px 4px;color:${COLORS.accent}`,
 }
 
@@ -54,7 +57,8 @@ const portable: HostOps = {
     const s = el.style
     switch (key) {
       case "grow": s.flex = `${value} 1 0`; break
-      case "gap": case "padding": case "width": case "height": s[key] = px(value); break
+      case "padding": s.padding = [value].flat().map(px).join(" "); break
+      case "gap": case "width": case "height": s[key] = px(value); break
       case "radius": s.borderRadius = px(value); break
       case "align": s.alignItems = FLEX[value] ?? value; break
       case "justify": s.justifyContent = FLEX[value] ?? value; break
@@ -63,6 +67,8 @@ const portable: HostOps = {
       case "opacity": s.opacity = value; break
       case "size": s.fontSize = px(typeof value === "number" ? value : SIZES[value]); break
       case "weight": s.fontWeight = { regular: "400", semibold: "600", bold: "700" }[value as string]!; break
+      case "serif": s.fontFamily = value ? "ui-serif, serif" : ""; break
+      case "large": s.padding = value ? "10px 20px" : ""; break
       case "centered": s.textAlign = value ? "center" : ""; break
       case "strike": s.textDecoration = value ? "line-through" : ""; break
       case "kind": s.cssText += `;${KINDS[value] ?? ""}`; break
@@ -78,6 +84,8 @@ const portable: HostOps = {
         else if (el.value !== value) el.value = value
         break
       case "onPress": el.onclick = () => value(); break
+      case "focus": if (value) queueMicrotask(() => el.focus()); else el.blur(); break
+      case "onFocus": el.onfocus = () => value(true); el.onblur = () => value(false); break
       case "onInput": el.oninput = () => value(el.value); break
       case "onChange": el.onchange = () => value(el.checked); break
       case "onSubmit": el.onkeydown = (e) => { if (e.key === "Enter" && !e.isComposing) value() }; break

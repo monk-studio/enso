@@ -9,7 +9,7 @@ import { Kit } from "./kit"
 import { Mac } from "./mac"
 import { Phone } from "./phone"
 import { Host, type HostOps } from "./render"
-import { Database, DatabaseFailure, Files, Http, HttpFailure, Network, Notifier, Pictures, type Purchase, Secrets, Shell, Shop, ShopFailure, Storage } from "./system"
+import { Bundled, Cloud, Database, DatabaseFailure, Defaults, Files, Http, HttpFailure, Network, Notifier, Pictures, type Plain, type Purchase, Secrets, Shell, Shop, ShopFailure, Storage } from "./system"
 
 interface Bridge {
   readonly platform: string
@@ -45,6 +45,12 @@ interface Bridge {
   words(): readonly [language: string, words: string]
   copy(text: string): void
   openUrl(url: string): void
+  share(what: string, from: string): void
+  onLink(heard: (url: string) => void): void
+  resource(file: string): string | null
+  loadKept(cloud: boolean, key: string): Plain | null | undefined
+  saveKept(cloud: boolean, key: string, value: Plain | null): void
+  listenCloud(heard: (first: boolean) => void): void
   dress(headers: (url: string) => object): void
   notifyAllowed(done: (yes: boolean) => void): void
   notify(title: string, subtitle: string, image: string): void
@@ -88,10 +94,24 @@ const KitHost = Layer.merge(NativeHost, Layer.succeed(Kit, nativeOps))
 export const MacHost = Layer.merge(KitHost, Layer.succeed(Mac, nativeOps))
 export const PhoneHost = Layer.merge(KitHost, Layer.succeed(Phone, nativeOps))
 const wait = <A>(start: (done: (value: A) => void) => void) => Effect.callback<A>((resume) => start((value) => resume(Effect.succeed(value))))
+/** Something Swift reports to a single listener, for any number of them. What came while nobody listened goes to the first one */
+const spread = <A>(start: (heard: (value: A) => void) => void) => {
+  const all = new Set<(value: A) => void>()
+  let started = false
+  return (heard: (value: A) => void) => {
+    all.add(heard)
+    if (!started) { started = true; start((value) => { for (const one of [...all]) one(value) }) }
+    return () => { all.delete(heard) }
+  }
+}
+const kept = (cloud: boolean) => ({ load: (key: string) => bridge.loadKept(cloud, key) ?? null, save: (key: string, value: Plain | null) => bridge.saveKept(cloud, key, value) })
 /** Network, storage, keychain, database, files, and a few small things the system does */
 export const NativeSystem = Layer.mergeAll(
   Layer.succeed(Storage, { load: (key) => bridge.load(key), save: (key, value) => bridge.save(key, value) }),
   Layer.succeed(Secrets, { load: (key) => bridge.loadSecret(key), save: (key, value) => bridge.saveSecret(key, value) }),
+  Layer.succeed(Defaults, kept(false)),
+  Layer.sync(Cloud, () => ({ ...kept(true), listen: spread<boolean>((heard) => bridge.listenCloud(heard)) })),
+  Layer.succeed(Bundled, { read: (file) => bridge.resource(file) }),
   Layer.succeed(Http, {
     send: ({ method, url, headers = {}, body, timeout = 10_000 }) => Effect.callback((resume) => {
       const id = bridge.http(method, url, headers, body ?? null, timeout, (status, text, headers, bytes) =>
@@ -120,7 +140,8 @@ export const NativeSystem = Layer.mergeAll(
     const resting = new Set<() => void>()
     bridge.onRest?.(() => { for (const one of [...resting]) one() })
     return {
-      about: bridge.about(), copy: (text: string) => bridge.copy(text), open: (url: string) => bridge.openUrl(url), dress: (headers: (url: string) => object) => bridge.dress(headers),
+      about: bridge.about(), copy: (text: string) => bridge.copy(text), open: (url: string) => bridge.openUrl(url),
+      share: (what: string, from = "") => bridge.share(what, from), links: spread<string>((heard) => bridge.onLink(heard)), dress: (headers: (url: string) => object) => bridge.dress(headers),
       resting: (react: () => void) => { resting.add(react); return () => { resting.delete(react) } }, feel: (what: string) => bridge.feel?.(what),
     }
   }),

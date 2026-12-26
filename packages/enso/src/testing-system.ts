@@ -3,7 +3,7 @@
 import { DatabaseSync as Sqlite } from "node:sqlite"
 import { Effect, Layer } from "effect"
 import { FetchHttp } from "./fetch-http"
-import { type Cell, Database, DatabaseFailure, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Product, Secrets, Shell, Shop, ShopFailure, type Sql, Storage } from "./system"
+import { Bundled, type Cell, Cloud, Database, DatabaseFailure, Defaults, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Plain, type Product, Secrets, Shell, Shop, ShopFailure, type Sql, Storage } from "./system"
 
 /** Works in the background and answers later, never on the spot, just like the real one */
 const later = Effect.promise(() => new Promise<void>((done) => setImmediate(done)))
@@ -75,10 +75,29 @@ export class FakeNetwork {
   readonly layer = Layer.succeed(Network, { listen: (heard) => { this.heard.add(heard); heard(this.path); return () => this.heard.delete(heard) } })
 }
 
+/** A copy, as every other store hands one out */
+const values = (all: Map<string, Plain>) => ({
+  load: (key: string) => (all.has(key) ? structuredClone<Plain>(all.get(key)!) : null),
+  save: (key: string, value: Plain | null) => { if (value === null) all.delete(key); else all.set(key, structuredClone<Plain>(value)) },
+})
+/** iCloud's key-value store, and the user's other devices */
+export class FakeCloud {
+  readonly all = new Map<string, Plain>()
+  private readonly heard = new Set<(first: boolean) => void>()
+  /** Another device changed this; first says this one has only just got to know what is there */
+  arrive(key: string, value: Plain | null, first = false) { values(this.all).save(key, value); for (const tell of [...this.heard]) tell(first) }
+  readonly layer = Layer.succeed(Cloud, { ...values(this.all), listen: (heard) => { this.heard.add(heard); return () => { this.heard.delete(heard) } } })
+}
+
 /** What is on the clipboard, which URLs were opened, and which headers the system would send when it fetches images */
 export class FakeShell {
   copied: string | undefined
   readonly opened: string[] = []
+  readonly shared: string[] = []
+  private waiting: string[] = []
+  private readonly links = new Set<(url: string) => void>()
+  /** Opens the app with this address */
+  follow(url: string): void { if (this.links.size) for (const one of [...this.links]) one(url); else this.waiting.push(url) }
   readonly felt: string[] = []
   headers: (url: string) => Readonly<Record<string, string>> = () => ({})
   private readonly resting = new Set<() => void>()
@@ -86,7 +105,8 @@ export class FakeShell {
   rest(): void { for (const one of [...this.resting]) one() }
   readonly layer = Layer.succeed(Shell, {
     about: { device: "Test Mac", version: "1.0", build: "7", system: "macOS 99.0" },
-    copy: (text) => { this.copied = text }, open: (url) => { this.opened.push(url) }, dress: (headers) => { this.headers = headers },
+    copy: (text) => { this.copied = text }, open: (url) => { this.opened.push(url) }, share: (what) => { this.shared.push(what) },
+    links: (heard) => { this.links.add(heard); this.waiting.splice(0).forEach(heard); return () => { this.links.delete(heard) } }, dress: (headers) => { this.headers = headers },
     resting: (react) => { this.resting.add(react); return () => { this.resting.delete(react) } }, feel: (what) => { this.felt.push(what) },
   })
 }
@@ -124,8 +144,9 @@ export class FakeShop {
   })
 }
 
-/** A fake computer: what is on disk and whether the network is up are both visible, and they survive closing and reopening the app */
-export const computer = () => {
+/** A fake computer: what is on disk and whether the network is up are both visible, and they survive closing and reopening the app. bundled holds the text files that come with the app */
+export const computer = (bundled: Readonly<Record<string, string>> = {}) => {
+  const defaults = new Map<string, Plain>(), cloud = new FakeCloud()
   const disk = new Map<string, string>(), vault = new Map<string, string>(), databases = new Map<string, Sqlite>(), files = new Map<string, Uint8Array>(), network = new FakeNetwork(), shell = new FakeShell(), notifier = new FakeNotifier(), pictures = new FakePictures(), shop = new FakeShop()
-  return { disk, vault, databases, files, network, shell, notifier, pictures, shop, layer: Layer.mergeAll(notifier.layer, pictures.layer, shop.layer, FetchHttp, Layer.succeed(Storage, inMemory(disk)), Layer.succeed(Secrets, inMemory(vault)), memoryDatabase(databases), memoryFiles(files), network.layer, shell.layer) }
+  return { disk, defaults, cloud, vault, databases, files, network, shell, notifier, pictures, shop, layer: Layer.mergeAll(Layer.succeed(Defaults, values(defaults)), cloud.layer, Layer.succeed(Bundled, { read: (file) => bundled[file] ?? null }), notifier.layer, pictures.layer, shop.layer, FetchHttp, Layer.succeed(Storage, inMemory(disk)), Layer.succeed(Secrets, inMemory(vault)), memoryDatabase(databases), memoryFiles(files), network.layer, shell.layer) }
 }

@@ -54,6 +54,10 @@ export interface Driver {
   /** Clicks the close button of the frontmost small window */
   dismiss(): Promise<void>
   search(text: string): Promise<void>
+  /** iOS: drags the drawer to one of its heights */
+  lift(id: string, height: number | "medium" | "large"): Promise<void>
+  /** Says what a control the app adds itself would say: calls the handler of this name. For what a test cannot do to it from outside, such as moving a map */
+  tell(id: string, handler: string, value?: unknown): Promise<void>
   /** iOS: swipes this row to the left and picks what it offers; pulls this scroller down at the top */
   swipe(id: string, title: string): Promise<void>
   refresh(id: string): Promise<void>
@@ -190,7 +194,8 @@ export const memoryDriver = async <R>(
   services: Layer.Layer<Exclude<R, Host | Kit | Mac | Phone | Scope.Scope>>,
   size = { width: 880, height: 700 },
   read?: Reader,
-): Promise<Driver & { readonly stats: { created: number; sets: number; live: number } }> => {
+): Promise<Driver & { readonly stats: { created: number; sets: number; live: number }; /** The user picks another text size */ readonly rescale: (to: number) => Promise<void>; /** Everything this control has been told, for one the app adds itself: here there is only its name */ readonly told: (id: string) => Readonly<Record<string, unknown>> }> => {
+  let scale = 1
   const { layer, stats } = memory(read)
   const scope = Effect.runSync(Scope.make())
   const roots = views.map(() => new Mem("root"))
@@ -215,6 +220,8 @@ export const memoryDriver = async <R>(
     await tick()
     for (const n of every()) {
       if (n.props.onResize && n.props.told !== size) { n.props.told = size; n.props.onResize(size) }
+      if (n.props.onEdges && !n.props.edged) { n.props.edged = true; n.props.onEdges({ top: 0, left: 0, bottom: 0, right: 0 }) }
+      if (n.props.onScale && n.props.scaled !== scale) { n.props.scaled = scale; n.props.onScale(scale) }
       if (n.props.onWide && n.props.wide !== size.width >= 700) { n.props.wide = size.width >= 700; n.props.onWide(n.props.wide) }
       if (!n.props.onViewport) continue
       // The UI asks to scroll somewhere: like a real scroller, it stops at either end and always reports where it actually is
@@ -243,10 +250,13 @@ export const memoryDriver = async <R>(
     if (!node) throw new Error(`not on screen: ${id}`)
     return node
   }
+  /** A drawer that has been pulled up so far that what is behind it is out of reach */
+  const covering = () => every().find((n) => n.type === "drawer" && n.props.heights.indexOf(n.props.at) > n.props.heights.indexOf(n.props.behind))
   /** Within the user's reach: while a dialog is open, nothing behind it is */
   const reach = (id: string) => {
-    const node = find(id), top = sheet()
+    const node = find(id), top = sheet(), drawer = covering()
     if (top && !all(top).includes(node)) throw new Error(`${id} is behind a dialog`)
+    if (!top && drawer && !all(drawer).includes(node)) throw new Error(`${id} is behind the drawer`)
     // If a UI in front covers everything, what is behind is out of reach too; things drawn in another window are not affected
     const layer = roots.findIndex((r) => all(r).includes(node)), floats = (n: Mem | undefined): boolean => !!n && (n.type === "pane" || n.type === "alert" || floats(n.parent))
     if (!floats(node) && roots.slice(layer + 1).some((r) => r.children.some((c) => shown(c) && c.props.solid))) throw new Error(`${id} is covered`)
@@ -277,7 +287,7 @@ export const memoryDriver = async <R>(
     type: n.type, id: n.props.id || undefined, label: n.props.label,
     // What a password input holds stays out of the control tree
     text: n.props.text ?? (n.type === "page" ? n.props.title ?? "" : undefined) ?? (n.type === "select" ? n.props.options.find((o: any) => o.value === n.props.value)?.title : undefined) ?? (n.type === "toggle" ? n.props.label : undefined) ?? (n.type === "input" ? n.props.value : undefined) ?? (n.type === "icon-button" || n.type === "slider" ? n.props.label : undefined),
-    value: n.type === "image" ? n.props.source : n.type === "scroll" ? n.props.reveal?.id : n.type === "select" ? undefined : n.type === "password" ? undefined : n.props.selected ?? n.props.lit ?? n.props.value,
+    value: n.type === "image" ? n.props.source : n.type === "scroll" ? n.props.reveal?.id : n.type === "drawer" ? n.props.at : n.type === "select" ? undefined : n.type === "password" ? undefined : n.props.selected ?? n.props.lit ?? n.props.value,
     enabled: n.type.endsWith("button") || n.type === "select" ? n.props.enabled !== false : n.props.enabled === undefined ? undefined : n.props.enabled !== false,
     pressable: n.props.onPress || n.props.onDoublePress ? true : undefined,
     opacity: typeof n.props.opacity === "number" && n.props.opacity < 1 ? n.props.opacity : undefined,
@@ -299,6 +309,14 @@ export const memoryDriver = async <R>(
     i.title === "-" ? ["-"] : i.items ? titles(i.items, `${prefix}${i.title} > `) : [`${i.checked ? "✓ " : ""}${prefix}${i.title}${i.enabled === false ? " ×" : ""}`])
   return {
     stats,
+    told: (id) => find(id).props,
+    rescale: async (to) => { scale = to; await settle() },
+    lift: async (id, height) => {
+      const { type, props } = find(id)
+      if (type !== "drawer" || !props.heights.includes(height)) throw new Error(`${id} does not rest at ${height}`)
+      await fire(props.onMove, "")(height)
+    },
+    tell: async (id, handler, value) => fire(reach(id).props[handler], `${id} has no ${handler}`)(value),
     tree: async () => {
       await settle()
       const { title = every().findLast((n) => n.type === "page" && !sheet()?.children.includes(n))?.props.title ?? "", subtitle = "", canGoBack = false, canGoForward = false } = chrome()
@@ -364,7 +382,11 @@ export const memoryDriver = async <R>(
       slider.props.onChange(value)
       await fire(slider.props.onSlide ?? (() => {}), "")(null)
     },
-    type: async (id, text) => fire(reach(id).props.onInput, "not an input")(text),
+    type: async (id, text) => {
+      const { props } = reach(id)
+      if (props.onFocus && !props.focus) await fire(props.onFocus, "")(true)
+      await fire(props.onInput, "not an input")(text)
+    },
     scroll: async (id, y) => {
       const node = find(id)
       node.props.onBrowse?.()

@@ -249,6 +249,10 @@ export const when = <R = never, R2 = never>(
 ): View<never, R | R2> =>
   each<boolean, R | R2>(() => [Boolean(condition())], (on) => on, (on) => (on() ? yes() : no()))
 
+/** UI for a value, once there is one. For another value it starts over */
+export const given = <A, R = never>(value: Read<A | undefined>, view: (value: A) => View<never, R>): View<never, R> =>
+  each<A, R>(() => { const now = value(); return now === undefined ? [] : [now] }, (now) => now, (now) => view(now()))
+
 /**
  * Renders UI with a set of services. When they change (say, another account), it starts over; without services it shows otherwise.
  * A Scope that came along inside the services is not used: things on screen must live and die with their own component.

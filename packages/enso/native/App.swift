@@ -56,6 +56,12 @@ extension EnsoApp {
     #else
     static let quiet = false
     #endif
+    func application(_ app: NSApplication, open urls: [URL]) { urls.forEach(Links.arrive) }
+    func application(_ app: NSApplication, continue activity: NSUserActivity, restorationHandler: @escaping ([any NSUserActivityRestoring]) -> Void) -> Bool {
+      guard let url = activity.webpageURL else { return false }
+      Links.arrive(url)
+      return true
+    }
     private let bridge = Bridge()
     private let window = MainWindow(
       contentRect: CGRect(origin: .zero, size: EnsoApp.running.size),
@@ -128,6 +134,11 @@ extension EnsoApp {
   }
   #else
   fileprivate final class PhoneDelegate: UIResponder, UIApplicationDelegate {
+    /// iOS remembers a scene, and which class looks after it, across updates. After an update from a version that was not made with Enso it goes on asking for that class and never calls the function below: the app would run and show nothing
+    func application(_ app: UIApplication, willFinishLaunchingWithOptions options: [UIApplication.LaunchOptionsKey: Any]?) -> Bool {
+      for case let former? in app.openSessions.map(\.configuration.delegateClass) where former != SceneDelegate.self { SceneDelegate.succeed(former) }
+      return true
+    }
     func application(_ app: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
       let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
       configuration.delegateClass = SceneDelegate.self
@@ -151,6 +162,7 @@ extension EnsoApp {
       window.makeKeyAndVisible()
       window.tintColor = accentColor
       self.window = window
+      follow(options.urlContexts, options.userActivities)
       if SceneDelegate.started { return }
       SceneDelegate.started = true
       Keyboard.start()
@@ -160,6 +172,21 @@ extension EnsoApp {
       SceneDelegate.driver!.start()
       #endif
     }
+    /// Takes over the scenes that iOS still gives to `former`. That a scene connected is also announced, but without the address it was opened with
+    static func succeed(_ former: AnyClass) {
+      let connect: @convention(block) (AnyObject, UIScene, UISceneSession, UIScene.ConnectionOptions) -> Void = { _, scene, session, options in
+        let delegate = SceneDelegate()
+        scene.delegate = delegate
+        delegate.scene(scene, willConnectTo: session, options: options)
+      }
+      class_replaceMethod(former, #selector(UISceneDelegate.scene(_:willConnectTo:options:)), imp_implementationWithBlock(connect), "v@:@@@")
+    }
+    /// Someone opened an address that belongs to the app: one of its website's, or one with a scheme of its own
+    private func follow(_ contexts: Set<UIOpenURLContext>, _ activities: Set<NSUserActivity>) {
+      for url in contexts.map(\.url) + activities.filter({ $0.activityType == NSUserActivityTypeBrowsingWeb }).compactMap(\.webpageURL) { Links.arrive(url) }
+    }
+    func scene(_ scene: UIScene, openURLContexts contexts: Set<UIOpenURLContext>) { follow(contexts, []) }
+    func scene(_ scene: UIScene, continue activity: NSUserActivity) { follow([], [activity]) }
     /// From here on the app can be ended at any moment, without a word
     func sceneDidEnterBackground(_ scene: UIScene) {
       let app = UIApplication.shared

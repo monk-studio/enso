@@ -14,6 +14,8 @@ func phoneControl(_ type: String) -> Control? {
   case "tabs": return Tabs()
   case "tab": return Tab()
   case "accessory": return Accessory()
+  case "card": return Card()
+  case "drawer": return Drawer()
   case "stack": return Stack()
   case "page": return Page()
   case "pane": return Pane()
@@ -22,12 +24,49 @@ func phoneControl(_ type: String) -> Control? {
   }
 }
 
+/// Text as large as the user set it for the whole system, for an app that lets it follow
+enum TextScale {
+  fileprivate(set) static var on = false
+  private static var category = UIContentSizeCategory.large, sizes: [CGFloat: CGFloat] = [:]
+  /// Apple's styles and how large each normally is. They do not all grow alike
+  private static let styles: [(size: CGFloat, style: UIFont.TextStyle)] = [
+    (11, .caption2), (12, .caption1), (13, .footnote), (15, .subheadline), (16, .callout), (17, .body), (20, .title3), (22, .title2), (28, .title1), (34, .largeTitle),
+  ]
+  static func size(_ normal: CGFloat) -> CGFloat {
+    if !on { return normal }
+    if let known = sizes[normal] { return known }
+    let near = styles.last { $0.size <= normal } ?? styles[0]
+    let size = UIFont.preferredFont(forTextStyle: near.style, compatibleWith: UITraitCollection(preferredContentSizeCategory: category)).pointSize * normal / near.size
+    sizes[normal] = size
+    return size
+  }
+  /// Body text now, compared to what it normally is
+  static var factor: Double { Double(size(17) / 17) }
+  /// Returns whether text has to be drawn again
+  static func follow(_ now: UIContentSizeCategory) -> Bool {
+    if on, now == category { return false }
+    on = true
+    category = now
+    sizes = [:]
+    return true
+  }
+  static func redraw(_ view: UIView) {
+    if let control = view as? Control { control.flex.dirty = true; control.flex.measured.removeAll(); (control as? Lettered)?.restyle() }
+    inside(view).forEach(redraw)
+    root(of: view)?.invalidate()
+  }
+}
+
 final class Button: UIButton, Control {
   let flex = Flex()
-  private var kind = "", text = "", symbol = ""
+  private var kind = "", text = "", symbol = "", large = false
   init() {
     super.init(frame: .zero)
     addAction(UIAction { [unowned self] _ in flex.handlers["onPress"]?(NSNull()) }, for: .primaryActionTriggered)
+    flex.menuChanged = { [unowned self] in
+      showsMenuAsPrimaryAction = flex.menu != nil
+      menu = flex.menu == nil ? nil : lateMenu { [weak self] in self?.flex.openMenu() }
+    }
     look()
   }
   func set(_ key: String, _ value: Any) -> Bool {
@@ -35,6 +74,7 @@ final class Button: UIButton, Control {
     case "text": text = value as? String ?? ""
     case "symbol": symbol = value as? String ?? ""
     case "kind": kind = value as? String ?? ""
+    case "large": large = value as? Bool ?? false
     case "enabled": isEnabled = value as? Bool ?? true; return true
     default: return false
     }
@@ -42,7 +82,14 @@ final class Button: UIButton, Control {
     return true
   }
   private func look() {
-    var next: UIButton.Configuration = kind == "primary" ? .filled() : kind == "plain" ? .plain() : .gray()
+    var next: UIButton.Configuration = switch kind {
+    case "primary": .filled()
+    case "plain": .plain()
+    case "glass": .glass()
+    case "glass-primary": .prominentGlass()
+    default: .gray()
+    }
+    if large { next.buttonSize = .large }
     if kind == "plain" { next.contentInsets = .init(top: 6, leading: 0, bottom: 6, trailing: 0) } else { next.cornerStyle = .capsule }
     next.title = text
     next.titleLineBreakMode = .byTruncatingTail
@@ -77,23 +124,25 @@ final class Secret: Input {
   override init() { super.init(); isSecureTextEntry = true; textContentType = .password }
   required init?(coder: NSCoder) { fatalError() }
 }
-class Input: UITextField, UITextFieldDelegate, Control {
+class Input: UITextField, UITextFieldDelegate, Lettered {
   let flex = Flex()
-  private var bare = false
+  private var bare = false, size = defaultFontSize
   init() {
     super.init(frame: .zero)
     borderStyle = .roundedRect
     returnKeyType = .done
     delegate = self
     addAction(UIAction { [unowned self] _ in flex.handlers["onInput"]?(text ?? "") }, for: .editingChanged)
+    font = .systemFont(ofSize: legible(size))
   }
+  func restyle() { font = .systemFont(ofSize: legible(size)) }
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
     case "value": if let s = value as? String, s != text { text = s }
     case "placeholder": placeholder = value as? String
-    case "size": font = .systemFont(ofSize: points(value))
-    case "look": bare = true; borderStyle = .none
-    case "focus": flex.focus = value as? Bool ?? false
+    case "size": size = points(value); restyle()
+    case "look": bare = true; borderStyle = .none; clearButtonMode = .never // it is all there is, so the UI around it has a button for that
+    case "focus": focus(value as? Bool ?? false)
     case "expects": expect(value as? String ?? "")
     default: return false
     }
@@ -106,7 +155,7 @@ class Input: UITextField, UITextFieldDelegate, Control {
     switch what {
     case "url": keyboardType = .URL; textContentType = .URL; returnKeyType = .go
     case "username": textContentType = .username
-    case "search": returnKeyType = .search; clearButtonMode = .whileEditing
+    case "search": returnKeyType = .search; if !bare { clearButtonMode = .whileEditing }
     default: break
     }
   }
@@ -114,6 +163,13 @@ class Input: UITextField, UITextFieldDelegate, Control {
     super.didMoveToWindow()
     if flex.focus, window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
   }
+  private func focus(_ on: Bool) {
+    if flex.focus == on { return }
+    flex.focus = on
+    if window != nil { if on { becomeFirstResponder() } else { resignFirstResponder() } }
+  }
+  func textFieldDidBeginEditing(_ field: UITextField) { flex.focus = true; flex.handlers["onFocus"]?(true) }
+  func textFieldDidEndEditing(_ field: UITextField) { flex.focus = false; flex.handlers["onFocus"]?(false) }
   func textFieldShouldReturn(_ field: UITextField) -> Bool {
     if returnKeyType == .search || flex.handlers["onSubmit"] == nil { resignFirstResponder() }
     flex.handlers["onSubmit"]?(NSNull())
@@ -319,9 +375,9 @@ extension UIView {
   func near(_ point: CGPoint) -> Bool { bounds.insetBy(dx: min(0, (bounds.width - 44) / 2), dy: min(0, (bounds.height - 44) / 2)).contains(point) }
 }
 
-final class IconButton: UIButton, Control {
+final class IconButton: UIButton, Lettered {
   let flex = Flex()
-  private var name = "", size: CGFloat = 17, color = "label"
+  private var name = "", size: CGFloat = 17, weight = UIImage.SymbolWeight.medium, color = "label", glass = false
   init() {
     super.init(frame: .zero)
     addAction(UIAction { [unowned self] _ in flex.handlers["onPress"]?(NSNull()) }, for: .primaryActionTriggered)
@@ -334,17 +390,33 @@ final class IconButton: UIButton, Control {
     switch key {
     case "symbol": name = value as? String ?? ""
     case "size": size = points(value)
+    case "weight": weight = textWeight(value).symbolWeight()
+    case "glass": glass = value as? Bool ?? false
     case "color": color = value as? String ?? "label"; tintColor = platformColor(color); return true
     case "label": accessibilityLabel = value as? String; return true
     case "enabled": isEnabled = value as? Bool ?? true; return true
     default: return false
     }
-    setImage(UIImage(systemName: name, withConfiguration: UIImage.SymbolConfiguration(pointSize: size, weight: .medium)), for: .normal)
-    if color == "label" { tintColor = .label }
+    restyle()
     return true
   }
+  func restyle() {
+    // Large text makes the symbol larger, but in glass of a fixed size not so large that it touches the edge
+    let most = glass ? max(size, (flex.height ?? .infinity) * 0.6) : .infinity
+    let drawn = UIImage.SymbolConfiguration(pointSize: min(legible(size), most), weight: weight, scale: .medium)
+    if glass {
+      var look = UIButton.Configuration.glass()
+      look.cornerStyle = .capsule
+      look.contentInsets = .zero
+      look.preferredSymbolConfigurationForImage = drawn
+      if configuration?.image != nil { configuration = look; layoutIfNeeded() } // it keeps a symbol at the size it first had, unless that is gone for a moment
+      look.image = UIImage(systemName: name)
+      configuration = look
+    } else { setImage(UIImage(systemName: name, withConfiguration: drawn), for: .normal) }
+    if color == "label" { tintColor = .label }
+  }
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { near(point) }
-  func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: size + 17, height: size + 17) }
+  func natural(_ maxWidth: CGFloat) -> CGSize { let side = max(legible(size) + 17, glass ? 44 : 0); return CGSize(width: side, height: side) }
   required init?(coder: NSCoder) { fatalError() }
 }
 
@@ -527,5 +599,35 @@ final class Glass: UIVisualEffectView, Control, Wrapper {
     return true
   }
   func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+}
+
+/// Floats above what is behind it. Its corners run parallel to those of the screen where it is close to them
+final class Card: UIView, Control, Wrapper {
+  let content = Box(.overlay)
+  var flex: Flex { content.flex }
+  private let paper = UIView()
+  init() {
+    super.init(frame: .zero)
+    paper.clipsToBounds = true
+    paper.cornerConfiguration = .corners(radius: .containerConcentric(minimum: 28))
+    paper.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    paper.addSubview(content)
+    addSubview(paper)
+    layer.shadowOpacity = 0.15
+    layer.shadowRadius = 12
+    layer.shadowOffset = CGSize(width: 0, height: 2)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    guard key == "background" else { return content.set(key, value) }
+    paper.backgroundColor = platformColor(value as? String ?? "")
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+  override func layoutSubviews() {
+    super.layoutSubviews()
+    paper.layoutIfNeeded()
+    layer.shadowPath = UIBezierPath(roundedRect: bounds, cornerRadius: paper.effectiveRadius(corner: .topLeft)).cgPath
+  }
 }
 #endif

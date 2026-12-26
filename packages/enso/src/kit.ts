@@ -7,7 +7,7 @@ import { changes, memo, watch } from "./core"
 import { edgePull, grid, type GridOptions, occupant, shifted } from "./grid"
 import { type Child, each, type Host, type HostOps, type UINode, type View, when } from "./render"
 import { computed, type Read, signal } from "./signal"
-import type { BoxProps, Color, TextSize } from "./ui"
+import type { BoxProps, Color, InputProps, TextSize } from "./ui"
 
 export class Kit extends Context.Service<Kit, HostOps>()("enso/Kit") {}
 
@@ -83,6 +83,8 @@ export interface ImageProps {
   readonly width?: Value<number>
   readonly height?: Value<number>
   readonly size?: TextSize
+  /** Of a system icon; without it, one between regular and semibold */
+  readonly weight?: "regular" | "semibold" | "bold"
   readonly color?: Value<Color>
   readonly radius?: number
   readonly opacity?: Value<number>
@@ -94,9 +96,11 @@ export interface ImageProps {
 export const image = <P extends ImageProps>(props: P): Built<P> => make("image")(props)
 
 /** A button with only an icon; label is for screen readers and the tooltip. With menu, clicking it opens the menu */
-export const iconButton = <P extends { id?: Value<string>; visible?: Value<boolean>; enabled?: Value<boolean>; symbol: Value<string>; label: Value<string>; size?: TextSize; width?: number; height?: number; color?: Value<Color>; onPress?: Handler<void>; menu?: Menu }>(
-  props: P,
-): Built<P> => make("icon-button")(props)
+export interface IconButtonProps { id?: Value<string>; visible?: Value<boolean>; enabled?: Value<boolean>; symbol: Value<string>; label: Value<string>; size?: TextSize; weight?: "regular" | "semibold" | "bold"; width?: number; height?: number; color?: Value<Color>; onPress?: Handler<void>; menu?: Menu }
+export const iconButton = <P extends IconButtonProps>(props: P): Built<P> => make("icon-button")(props)
+
+/** A line between things, as thin as the screen can draw it */
+export const hairline = <P extends { color?: Value<Color>; visible?: Value<boolean> }>(props: P): Built<P> => make("hairline")(props)
 
 /** A small busy spinner. With value (0 to 1) it is a progress bar instead */
 export const progress = (props: { readonly id?: string; readonly label: Value<string>; readonly value?: Value<number>; readonly width?: number }): Built<typeof props> => make("progress")(props)
@@ -109,12 +113,12 @@ export const slider = <P extends { id?: string; value: Value<number>; max: Value
 ): Built<P> => make("slider")(props)
 
 /** One line of text, cut short with an ellipsis if it does not fit. Cheap to measure, so use it in list cells. */
-export const line = <P extends { id?: Value<string>; visible?: Value<boolean>; text: Value<string>; size?: TextSize; weight?: "regular" | "semibold" | "bold"; color?: Value<Color>; grow?: number; shrink?: number; width?: number; height?: number }>(
+export const line = <P extends { id?: Value<string>; visible?: Value<boolean>; text: Value<string>; size?: TextSize; weight?: "regular" | "semibold" | "bold"; serif?: boolean; color?: Value<Color>; grow?: number; shrink?: number; width?: Value<number>; height?: Value<number> }>(
   props: P,
 ): Built<P> => make("text")({ lines: 1, ...props })
 
-/** A large input without a border, for UI that is all about that one field */
-export const field = <P extends { id: string; value: Value<string>; placeholder: string; size: TextSize; height?: number; onInput: Handler<string>; onSubmit?: Handler<void> }>(props: P): Built<P> => make("input")({ ...props, look: "plain" })
+/** A large input without a border, for UI that is all about that one field, or that draws the rest of it itself */
+export const field = <P extends { id: string; value: Value<string>; placeholder: string; size: TextSize; height?: number; grow?: number; expects?: InputProps["expects"]; focus?: Value<boolean>; onFocus?: Handler<boolean>; onInput: Handler<string>; onSubmit?: Handler<void> }>(props: P): Built<P> => make("input")({ ...props, look: "plain" })
 
 /** Text that lights up bit by bit: the first lit characters (UTF-16) are bright, the rest dim; changes fade over */
 export const karaoke = <P extends { id?: Value<string>; text: Value<string>; lit: Value<number>; size?: TextSize; weight?: "regular" | "semibold" | "bold" }>(props: P): Built<P> => make("text")(props)
@@ -198,6 +202,8 @@ export const virtual = <A, R = never, R2 = never>(
     /** Leaves this much extra on the right, for whatever sits on top; bare means no scroll bar */
     readonly right?: Read<number>
     readonly bare?: Read<boolean>
+    /** The user scrolled by hand */
+    readonly onBrowse?: () => void
     /** iOS: pull down to load again; `on` says whether it is still going on */
     readonly refresh?: { readonly on: Read<boolean>; readonly start: () => void }
   },
@@ -297,7 +303,7 @@ export const virtual = <A, R = never, R2 = never>(
     const content = { height: () => layout().contentHeight }
     const side = bleed ? 0 : padding, wide = () => Math.max(0, width() - side * 2)
     const rear = tail && cell({ x: side, y: () => layout().contentHeight - tail.height() - bottom(), width: wide, height: tail.height }, tail.view)
-    return yield* viewport({ grow: 1, id: options.id, offset, ...(options.bare && { bare: options.bare }), ...(options.refresh && { refreshing: options.refresh.on, onRefresh: options.refresh.start }), onViewport: (v) => port.set(v) },
+    return yield* viewport({ grow: 1, id: options.id, offset, ...(options.bare && { bare: options.bare }), ...(options.refresh && { refreshing: options.refresh.on, onRefresh: options.refresh.start }), ...(options.onBrowse && { onBrowse: options.onBrowse }), onViewport: (v) => port.set(v) },
       free(content, ...(header ? [cell({ x: side, y: padding, width: wide, height: header.height }, header.view)] : []), cells, ...(rear ? [rear] : []), ...(keyed?.onMove ? [lifted] : [])))
   }) as any
 
