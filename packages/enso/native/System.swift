@@ -17,7 +17,7 @@ final class Disk {
   private var recent: [String: String?] = [:]
 
   init() {
-    #if DRIVER || SELFTEST
+    #if DRIVER
     // Tests stay out of each other's way, and out of the real app's data
     folder = ProcessInfo.processInfo.environment["STORE"].map { URL(fileURLWithPath: $0) }
       ?? FileManager.default.temporaryDirectory.appendingPathComponent("enso-\(UUID().uuidString)")

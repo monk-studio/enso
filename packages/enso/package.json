@@ -9,7 +9,7 @@
     "directory": "packages/enso"
   },
   "type": "module",
-  "files": ["src", "native"],
+  "files": ["src", "native", "xcode"],
   "exports": {
     ".": "./src/index.ts",
     "./mac": "./src/mac.ts",
@@ -28,7 +28,7 @@
   "scripts": {
     "check": "tsc",
     "test": "vitest run",
-    "test:mac": "example/build.sh mac-test",
+    "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run example",
     "dev": "vite example --port 5199",
     "bench": "vite build bench && vite preview bench --port 5200"
   },

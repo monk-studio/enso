@@ -85,7 +85,7 @@ private func drop(_ menu: NSMenu?, from view: NSView, x: CGFloat = 0) {
 private final class Kept {
   private let queue = DispatchQueue(label: "kept images", qos: .utility)
   private let folder: URL = {
-    #if DRIVER || SELFTEST
+    #if DRIVER
     Disk.shared.folder.appendingPathComponent("images")
     #else
     FileManager.default.urls(for: .cachesDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier!).appendingPathComponent("images")
@@ -846,7 +846,8 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
   }
 
   func toolbarDefaultItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] {
-    [.toggleSidebar, .sidebarTrackingSeparator, .init("arrows"), .flexibleSpace, .init("actions"), .init("search")]
+    // Only a window built from view controllers has a split view, and with it a sidebar
+    (Chrome.window?.contentViewController == nil ? [] : [.toggleSidebar, .sidebarTrackingSeparator]) + [.init("arrows"), .flexibleSpace, .init("actions"), .init("search")]
   }
   func toolbarAllowedItemIdentifiers(_ toolbar: NSToolbar) -> [NSToolbarItem.Identifier] { toolbarDefaultItemIdentifiers(toolbar) }
   func toolbar(_ toolbar: NSToolbar, itemForItemIdentifier id: NSToolbarItem.Identifier, willBeInsertedIntoToolbar: Bool) -> NSToolbarItem? {

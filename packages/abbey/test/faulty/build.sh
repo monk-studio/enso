@@ -17,6 +17,6 @@ cat > "$app/Contents/Info.plist" <<P
 <key>CFBundleShortVersionString</key><string>1.2</string>
 </dict></plist>
 P
-# SELFTEST: keeps what it stores in the folder STORE names
-xcrun swiftc -swift-version 5 -O -wmo -num-threads 8 -D SELFTEST -target arm64-apple-macos14.0 -o "$app/Contents/MacOS/Faulty" ../../node_modules/@monk-studio/enso/native/*.swift main.swift
+# DRIVER: keeps what it stores in the folder STORE names
+xcrun swiftc -swift-version 5 -O -wmo -num-threads 8 -D DRIVER -target arm64-apple-macos14.0 -o "$app/Contents/MacOS/Faulty" ../../node_modules/@monk-studio/enso/native/*.swift main.swift
 codesign --force --sign - "$app" 2>/dev/null

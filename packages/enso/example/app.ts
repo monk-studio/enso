@@ -18,7 +18,7 @@ interface Task { readonly id: number; readonly title: string; readonly done: boo
 const Clock = Effect.gen(function* () {
   const now = () => new Date().toTimeString().slice(0, 8)
   const time = yield* state(Stream.map(Stream.tick("1 second"), now), now())
-  return yield* text({ color: "secondary" }, time)
+  return yield* text({ id: "clock", color: "secondary" }, time)
 })
 
 export const App = Effect.gen(function* () {
@@ -54,25 +54,25 @@ export const App = Effect.gen(function* () {
   return yield* column({ grow: 1, padding: 20, gap: 14, align: "stretch" },
     row({ align: "center" }, text({ size: 28, weight: "bold" }, "Tasks"), spacer(), Clock),
     row({ gap: 8, align: "center" },
-      input({ grow: 1, value: draft, placeholder: "What needs doing?", onInput: (t) => draft.set(t), onSubmit: add }),
-      button({ kind: "primary", enabled: () => draft().trim() !== "", onPress: add }, "Add"),
+      input({ id: "draft", grow: 1, value: draft, placeholder: "What needs doing?", onInput: (t) => draft.set(t), onSubmit: add }),
+      button({ id: "add", kind: "primary", enabled: () => draft().trim() !== "", onPress: add }, "Add"),
     ),
     scroll({ grow: 1, gap: 8, align: "stretch" },
       each(shown, (t) => t.id, (task) =>
         row({ gap: 10, padding: 10, radius: 10, align: "center", background: "card" },
-          toggle({ value: () => task().done, label: () => task().title, onChange: (on) => setDone(task().id, on) }),
+          toggle({ id: `done-${task().id}`, value: () => task().done, label: () => task().title, onChange: (on) => setDone(task().id, on) }),
           text({
             grow: 1,
             strike: () => task().done,
             color: () => (task().done ? "secondary" : "label"),
           }, () => task().title),
-          button({ kind: "plain", onPress: () => tasks.update((all) => all.filter((t) => t.id !== task().id)) }, "Delete"),
+          button({ id: `delete-${task().id}`, kind: "plain", onPress: () => tasks.update((all) => all.filter((t) => t.id !== task().id)) }, "Delete"),
         )),
       when(() => shown().length === 0, () => text({ color: "secondary" }, "No tasks yet. Add one.")),
     ),
     row({ gap: 8, align: "center" },
       text({ color: "secondary" }, open, " left"),
-      button({ kind: "plain", onPress: () => onlyOpen.update((v) => !v) }, () => (onlyOpen() ? "Show All" : "Show Open")),
+      button({ id: "filter", kind: "plain", onPress: () => onlyOpen.update((v) => !v) }, () => (onlyOpen() ? "Show All" : "Show Open")),
       spacer(),
       text({ color: "secondary" }, status, () => (status() ? " · " : ""), storage.platform),
     ),

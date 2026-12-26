@@ -182,7 +182,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 /** Mounts one or more UIs in memory and returns a Driver to operate them. */
 export const memoryDriver = async <R>(
   views: ReadonlyArray<View<never, R>>,
-  services: Layer.Layer<Exclude<R, Host | Mac>>,
+  services: Layer.Layer<Exclude<R, Host | Mac | Scope.Scope>>,
   size = { width: 880, height: 700 },
   read?: Reader,
 ): Promise<Driver & { readonly stats: { created: number; sets: number; live: number } }> => {

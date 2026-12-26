@@ -1,6 +1,6 @@
 #!/bin/sh
 # Builds the task list as a native app. Usage: example/build.sh mac | mac-test | ios
-# mac-test also runs it: operates real controls like a user, and fails if any check does.
+# mac-test takes orders from tasks.test.ts (see native/Driver.swift).
 set -e
 cd "$(dirname "$0")"
 PATH=$PWD/../node_modules/.bin:$PATH
@@ -8,10 +8,10 @@ tsc -p ..
 vite build -c vite.native.ts --logLevel warn
 
 target=$1
-flags="-swift-version 5 -O"
+flags="-swift-version 5 -O -wmo -num-threads 8"
 case $target in
   mac)      sdk=macosx; triple=arm64-apple-macos14.0 ;;
-  mac-test) sdk=macosx; triple=arm64-apple-macos14.0; flags="$flags -D SELFTEST" ;;
+  mac-test) sdk=macosx; triple=arm64-apple-macos14.0; flags="$flags -D DRIVER" ;;
   ios)      sdk=iphonesimulator; triple=arm64-apple-ios17.0-simulator ;;
   *) echo "Usage: $0 mac | mac-test | ios"; exit 1 ;;
 esac
@@ -38,7 +38,6 @@ cat > "$plist" <<P
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 </dict></plist>
 P
-xcrun --sdk $sdk swiftc $flags -target $triple -o "$bin/Enso" ../native/*.swift main.swift SelfTest.swift
+xcrun --sdk $sdk swiftc $flags -target $triple -o "$bin/Enso" ../native/*.swift main.swift
 codesign --force --sign - "$app" 2>/dev/null
 echo "packages/enso/example/$app"
-[ "$target" != mac-test ] || SHOTS=$PWD/build "$bin/Enso" | awk '{ print } /^FAIL/ { bad = 1 } /^pass/ { good++ } END { exit bad || !good }'

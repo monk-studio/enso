@@ -1,0 +1,158 @@
+// Starts a native app: a window on the Mac, a scene on iOS, with app.js in it.
+// main.swift says only what is particular to the app. One that needs more, such as a sidebar, can start a Bridge itself.
+
+#if os(macOS)
+import AppKit
+#else
+import UIKit
+#endif
+
+struct EnsoApp {
+  /// The Mac window's size the first time; after that it opens the way it was left
+  var size = CGSize(width: 880, height: 600)
+  var minSize = CGSize(width: 340, height: 300)
+  /// Where error reports go. Without an address they stay on the device
+  var abbey: URL?
+  /// Controls the app adds itself, for custom("name") in TypeScript: type name → how to make one
+  var controls: [String: () -> Control] = [:]
+  /// Functions the app adds itself for JS
+  var extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }
+
+  /// UIKit makes the delegates itself, so they look here
+  fileprivate static var running: EnsoApp!
+
+  /// Does not return until the app quits
+  func run() {
+    Faults.start(abbey: abbey)
+    EnsoApp.running = self
+    #if os(macOS)
+    let app = NSApplication.shared, delegate = MacDelegate()
+    app.setActivationPolicy(MacDelegate.quiet ? .accessory : .regular)
+    app.delegate = delegate
+    app.mainMenu = EnsoApp.mainMenu()
+    withExtendedLifetime(delegate) { app.run() }
+    #else
+    _ = UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(PhoneDelegate.self))
+    #endif
+  }
+
+  fileprivate func start(_ bridge: Bridge) {
+    guard let script = Bundle.main.url(forResource: "app", withExtension: "js") else { fatalError("app.js is not in the app: the step that bundles the TypeScript has not run") }
+    bridge.controls = controls
+    try! bridge.start(script: script, extend: extend)
+  }
+}
+
+// Inside EnsoApp, so that none of these names is taken away from the app
+extension EnsoApp {
+  #if os(macOS)
+  fileprivate final class MacDelegate: NSObject, NSApplicationDelegate {
+    /// Test builds stay out of the way of whoever is at this Mac; HANDS_ON asks them to take over
+    #if DRIVER
+    static let quiet = ProcessInfo.processInfo.environment["HANDS_ON"] == nil
+    private var driver: Driver?
+    #else
+    static let quiet = false
+    #endif
+    private let bridge = Bridge()
+    private let window = MainWindow(
+      contentRect: CGRect(origin: .zero, size: EnsoApp.running.size),
+      styleMask: [.titled, .closable, .miniaturizable, .resizable], backing: .buffered, defer: false)
+
+    func applicationDidFinishLaunching(_ note: Notification) {
+      window.title = EnsoApp.name
+      window.contentMinSize = EnsoApp.running.minSize
+      window.contentView = bridge.root
+      window.center()
+      Chrome.window = window
+      EnsoApp.running.start(bridge)
+      #if DRIVER
+      window.orderFrontRegardless()
+      if !MacDelegate.quiet { NSApp.activate() }
+      driver = Driver(window, [bridge.root])
+      driver!.start()
+      #else
+      window.setFrameAutosaveName("main")
+      window.makeKeyAndOrderFront(nil)
+      NSApp.activate()
+      #endif
+    }
+    func applicationShouldTerminate(_ app: NSApplication) -> NSApplication.TerminateReply {
+      bridge.quit { app.reply(toApplicationShouldTerminate: true) }
+      return .terminateLater
+    }
+    func applicationShouldTerminateAfterLastWindowClosed(_ app: NSApplication) -> Bool { true }
+    func applicationSupportsSecureRestorableState(_ app: NSApplication) -> Bool { true }
+    func applicationDockMenu(_ app: NSApplication) -> NSMenu? { Chrome.current.flatMap { contextMenu($0.flex) } }
+  }
+
+  private static let name = Bundle.main.object(forInfoDictionaryKey: "CFBundleName") as! String
+
+  /// The menus every Mac app has. The app's own commands come from TypeScript, through `menus` of `chrome`
+  private static func mainMenu() -> NSMenu {
+    let bar = NSMenu(), say = { (english: String) in Words.say(english, name) }
+    typealias Item = (title: String, action: Selector, key: String, with: NSEvent.ModifierFlags)
+    func add(_ name: String, _ items: [Item?]) -> NSMenu {
+      let holder = bar.addItem(withTitle: say(name), action: nil, keyEquivalent: ""), menu = NSMenu(title: say(name))
+      holder.identifier = .init(name)
+      holder.submenu = menu
+      for item in items {
+        guard let item else { menu.addItem(.separator()); continue }
+        menu.addItem(withTitle: say(item.title), action: item.action, keyEquivalent: item.key).keyEquivalentModifierMask = item.with
+      }
+      return menu
+    }
+    let main = add(name, [
+      ("About %@", #selector(NSApplication.orderFrontStandardAboutPanel(_:)), "", []), nil, nil,
+      ("Hide %@", #selector(NSApplication.hide), "h", .command), ("Hide Others", #selector(NSApplication.hideOtherApplications), "h", [.command, .option]),
+      ("Show All", #selector(NSApplication.unhideAllApplications), "", []), nil, ("Quit %@", #selector(NSApplication.terminate), "q", .command),
+    ])
+    let services = NSMenuItem(title: say("Services"), action: nil, keyEquivalent: "")
+    services.submenu = NSMenu(title: services.title)
+    NSApp.servicesMenu = services.submenu
+    main.insertItem(services, at: 2)
+    _ = add("Edit", [
+      ("Undo", Selector(("undo:")), "z", .command), ("Redo", Selector(("redo:")), "z", [.command, .shift]), nil,
+      ("Cut", #selector(NSText.cut), "x", .command), ("Copy", #selector(NSText.copy(_:)), "c", .command),
+      ("Paste", #selector(NSText.paste), "v", .command), ("Select All", #selector(NSText.selectAll), "a", .command),
+    ])
+    NSApp.windowsMenu = add("Window", [
+      ("Close", #selector(NSWindow.performClose), "w", .command), ("Minimize", #selector(NSWindow.performMiniaturize), "m", .command),
+      ("Zoom", #selector(NSWindow.performZoom), "", []), ("Enter Full Screen", #selector(NSWindow.toggleFullScreen), "f", [.control, .command]), nil,
+      ("Bring All to Front", #selector(NSApplication.arrangeInFront), "", []),
+    ])
+    return bar
+  }
+  #else
+  fileprivate final class PhoneDelegate: UIResponder, UIApplicationDelegate {
+    func application(_ app: UIApplication, configurationForConnecting session: UISceneSession, options: UIScene.ConnectionOptions) -> UISceneConfiguration {
+      let configuration = UISceneConfiguration(name: nil, sessionRole: session.role)
+      configuration.delegateClass = SceneDelegate.self
+      return configuration
+    }
+  }
+
+  fileprivate final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
+    var window: UIWindow?
+    private let bridge = Bridge()
+
+    func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
+      let window = UIWindow(windowScene: scene as! UIWindowScene), controller = UIViewController()
+      let view = controller.view!, root = bridge.root
+      view.backgroundColor = .systemBackground
+      root.translatesAutoresizingMaskIntoConstraints = false
+      view.addSubview(root)
+      NSLayoutConstraint.activate([
+        root.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
+        root.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
+        root.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
+        root.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
+      ])
+      window.rootViewController = controller
+      window.makeKeyAndVisible()
+      self.window = window
+      EnsoApp.running.start(bridge)
+    }
+  }
+  #endif
+}
