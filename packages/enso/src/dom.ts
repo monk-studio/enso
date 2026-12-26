@@ -3,7 +3,8 @@
 import { Context, Effect, Layer, type Scope } from "effect"
 import { type Child as NodeChild, element, type ErrorOf, type HandlerNeeds, Host, type HostOps, type NeedsOf, UINode } from "./render"
 import { type Read } from "./signal"
-import { watch } from "./core"
+import { run, watch } from "./core"
+import { fault, type Report, sendFaultsTo } from "./faults"
 
 const tree: Pick<HostOps, "insert" | "remove"> = {
   insert: (parent: Element, child: ChildNode, before?: ChildNode) => void parent.insertBefore(child, before ?? null),
@@ -64,6 +65,7 @@ const portable: HostOps = {
       case "strike": s.textDecoration = value ? "line-through" : ""; break
       case "kind": s.cssText += `;${KINDS[value] ?? ""}`; break
       case "enabled": el.disabled = !value; s.opacity = value ? "" : "0.4"; break
+      case "id": el.id = value; break
       case "text": el.textContent = value; break
       case "label": el.ariaLabel = value; break
       case "symbol": break
@@ -127,3 +129,25 @@ export const h = <K extends keyof Tags, P extends Props, C extends ReadonlyArray
   ) as any
 
 export const DomHost = Layer.mergeAll(Layer.succeed(Host, portable), Layer.succeed(Dom, html))
+
+// ---- Starting ----
+
+/** Runs a web app with its services. With a server, unexpected errors go there. There is no disk here as in a native app: a report that does not get through is lost */
+export const launch = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>, services: Layer.Layer<R, E2>, report?: { readonly abbey: string; readonly app: Report["app"] }) => {
+  window.addEventListener("error", (event) => fault("callback", event.error ?? event.message))
+  window.addEventListener("unhandledrejection", (event) => fault("callback", event.reason))
+  if (report) {
+    const same = { version: 1, run: crypto.randomUUID(), app: report.app, system: { name: "web", version: navigator.userAgent } } as const
+    let waiting: Report[] = []
+    sendFaultsTo((fault) => {
+      if (waiting.push({ ...fault, ...same, id: crypto.randomUUID(), at: Date.now() }) > 1) return
+      setTimeout(() => {
+        const body = JSON.stringify({ reports: waiting.slice(0, 50) })
+        waiting = []
+        // As plain text it needs no permission from the server first. Nobody is told if it fails: that would be the next fault
+        fetch(new URL("v1/faults", report.abbey), { method: "POST", body, mode: "no-cors", keepalive: true }).catch(() => {})
+      }, 1000)
+    })
+  }
+  return run(app, services)
+}

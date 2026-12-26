@@ -3,8 +3,9 @@
 # mac-test also runs it: operates real controls like a user, and fails if any check does.
 set -e
 cd "$(dirname "$0")"
-npx tsc -p ..
-npx vite build -c vite.native.ts --logLevel warn
+PATH=$PWD/../node_modules/.bin:$PATH
+tsc -p ..
+vite build -c vite.native.ts --logLevel warn
 
 target=$1
 flags="-swift-version 5 -O"
@@ -39,5 +40,5 @@ cat > "$plist" <<P
 P
 xcrun --sdk $sdk swiftc $flags -target $triple -o "$bin/Enso" ../native/*.swift main.swift SelfTest.swift
 codesign --force --sign - "$app" 2>/dev/null
-echo "example/$app"
+echo "packages/enso/example/$app"
 [ "$target" != mac-test ] || SHOTS=$PWD/build "$bin/Enso" | awk '{ print } /^FAIL/ { bad = 1 } /^pass/ { good++ } END { exit bad || !good }'

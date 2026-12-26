@@ -1,0 +1,24 @@
+{
+  "name": "@monk-studio/abbey",
+  "version": "0.1.0",
+  "description": "What the apps come back to: receives their error reports, and later sends out updates and counts usage. Runs on Cloudflare Workers",
+  "private": true,
+  "repository": { "type": "git", "url": "git+ssh://git@github.com/monk-studio/enso.git", "directory": "packages/abbey" },
+  "type": "module",
+  "scripts": {
+    "check": "tsc",
+    "test": "bun test test/worker.test.ts",
+    "test:mac": "bun test test/apps.test.ts",
+    "dev": "CI=1 wrangler d1 migrations apply DB --local && wrangler dev",
+    "deploy": "wrangler deploy && CI=1 wrangler d1 migrations apply DB --remote",
+    "abbey": "node scripts/abbey.ts"
+  },
+  "devDependencies": {
+    "@cloudflare/workers-types": "^5.20261223.1",
+    "@monk-studio/enso": "workspace:*",
+    "@types/bun": "^1.5.0",
+    "effect": "^4.2.2",
+    "typescript": "^7.1.2",
+    "wrangler": "^4.177.0"
+  }
+}

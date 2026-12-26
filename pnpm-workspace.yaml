@@ -1,0 +1,6 @@
+packages:
+  - packages/*
+# Both only check that the right binary was downloaded; they work without
+allowBuilds:
+  esbuild: false
+  workerd: false

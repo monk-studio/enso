@@ -1,0 +1,13 @@
+{
+  "name": "enso-workspace",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.6.0",
+  "scripts": {
+    "check": "pnpm -r check",
+    "test": "pnpm -r test",
+    "test:mac": "pnpm -r --workspace-concurrency=1 test:mac",
+    "deploy": "pnpm --filter @monk-studio/abbey run deploy",
+    "abbey": "pnpm --filter @monk-studio/abbey --silent run abbey"
+  }
+}

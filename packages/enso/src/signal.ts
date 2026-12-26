@@ -1,5 +1,7 @@
 // Reactive core: reads are recorded, writes notify.
 
+import { fault, type Where } from "./faults"
+
 export type Read<A> = () => A
 export interface Signal<A> extends Read<A> {
   set(value: A): void
@@ -68,6 +70,7 @@ export const computed = <A>(read: Read<A>): Read<A> => {
 
 interface Watcher extends Observer {
   readonly id: number
+  readonly where?: () => Where
   run(): void
 }
 
@@ -110,16 +113,20 @@ const flush = () => {
     try {
       next.run()
     } catch (error) {
-      reportError(error)
+      fault("update", error, next.where?.())
     }
   }
 }
 
-/** Runs once right away; after that, runs again in a microtask whenever the result of read changes. Returns a function that stops it. */
-export const watch = <A>(read: Read<A>, react: (value: A) => void): (() => void) => {
+/**
+ * Runs once right away; after that, runs again in a microtask whenever the result of read changes. Returns a function that stops it.
+ * If a later run throws, that is reported (with where it was) and the watcher waits for the next change.
+ */
+export const watch = <A>(read: Read<A>, react: (value: A) => void, where?: () => Where): (() => void) => {
   let last: { value: A } | undefined
   const self: Watcher = {
     id: nextId++,
+    where,
     deps: new Set(),
     notify() {
       detach(self)

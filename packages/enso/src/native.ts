@@ -2,7 +2,9 @@
 // wrapped by JavaScriptCore as an opaque object that lives as long as JS refers to it.
 
 import "./native-env"
-import { Effect, Layer } from "effect"
+import { Effect, Fiber, Layer, type Scope } from "effect"
+import { run } from "./core"
+import { fault, sendFaultsTo } from "./faults"
 import { Mac } from "./mac"
 import { Host, type HostOps } from "./render"
 import { Database, DatabaseFailure, Files, Http, HttpFailure, Network, Notifier, Pictures, type Purchase, Secrets, Shell, Shop, ShopFailure, Storage } from "./system"
@@ -52,10 +54,22 @@ interface Bridge {
   shopBought(done: (ids: ReadonlyArray<string>) => void): void
   shopListen(heard: (id: string) => void): void
   shopReview(): void
+  /** One fault, as JSON. Swift adds what it happened in, keeps it on disk and sends it */
+  report(fault: string): void
   /** The app is about to quit; call done when everything is wrapped up */
   onQuit(react: (done: () => void) => void): void
 }
 export const bridge = (globalThis as unknown as { __native: Bridge }).__native
+
+sendFaultsTo((fault) => bridge.report(JSON.stringify(fault)))
+// Swift hands over what a function it called has thrown
+Object.assign(globalThis, { __fault: fault })
+
+/** Runs the app with its services, and closes every Scope before it quits */
+export const launch = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>, services: Layer.Layer<R, E2>): void => {
+  const fiber = run(app, services)
+  bridge.onQuit((done) => { Effect.runFork(Fiber.interrupt(fiber).pipe(Effect.ensuring(Effect.sync(done)))) })
+}
 
 export const nativeOps: HostOps = {
   create: (type) => bridge.create(type),

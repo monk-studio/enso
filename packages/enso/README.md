@@ -4,7 +4,7 @@ One TypeScript codebase, with native controls on the web, macOS and iOS. State l
 
 ```ts
 import { button, column, mount, signal, text } from "@monk-studio/enso"
-import { bridge, NativeHost } from "@monk-studio/enso/native"
+import { bridge, launch, NativeHost } from "@monk-studio/enso/native"
 import { Effect } from "effect"
 
 const App = Effect.gen(function* () {
@@ -15,7 +15,7 @@ const App = Effect.gen(function* () {
   )
 })
 
-mount(App, bridge.root).pipe(Effect.andThen(Effect.never), Effect.scoped, Effect.provide(NativeHost), Effect.runFork)
+launch(mount(App, bridge.root), NativeHost)
 ```
 
 There is a complete example in `example/`: `app.ts` is a task list shared by all three platforms, and `native.ts` and `web.ts` are the entry points.
@@ -28,6 +28,7 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | `…/mac` | Controls only macOS has: long lists, menus, panels, sliders and more; `custom` plugs in an app's own |
 | `…/system` | Interfaces to the system: network, storage, keychain, database, files, notifications, in-app purchases |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
+| `…/faults` | What a report of an unexpected error looks like |
 | `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
 | `native/*.swift` | The native side: bridge, layout, controls. Compiled together with the app's own Swift |
 
@@ -38,12 +39,38 @@ Between the framework and a platform there are only four operations: create, set
 ## Using it in another project
 
 ```json
-"dependencies": { "@monk-studio/enso": "file:~/@monk-studio/enso", "effect": "^4.2.2" }
+"dependencies": { "@monk-studio/enso": "file:~/@monk-studio/enso/packages/enso", "effect": "^4.2.2" }
 ```
 
 - The project's `.npmrc` needs `install-links=true`, which copies the package in just as if it had been published. By default npm makes a symlink, and that leaves two copies of `effect`.
 - After a change here, neither `npm install` nor `npm update` notices. Delete `node_modules/@monk-studio/enso` and install again. In Finer Mac that is `npm run enso`, and its tests fail if you forget.
 - To build a native app, pass `node_modules/@monk-studio/enso/native/*.swift` to `swiftc` along with the app's own Swift. `example/main.swift` shows what an entry point looks like.
+
+## When something goes wrong
+
+An error the code expects is in the type of its Effect and gets handled there. Everything else is a bug, and becomes a report: JS and Swift alike, as the same structured data (`Report` in `src/faults.ts`).
+
+| Kind | What happened | What the app does |
+| --- | --- | --- |
+| `start` | The app could not start | Shows nothing |
+| `build` | A part of the UI, or a row of a list, could not be built | That part stays empty |
+| `update` | A property that follows signals could not be computed | Keeps the old value until the next change |
+| `event`, `task`, `callback` | A handler, a background Effect, or something the system calls later threw | Goes on |
+| `bridge` | Swift was handed something it does not understand | Skips it and goes on |
+| `exception` | AppKit caught an Objective-C exception | Goes on |
+| `crash` | The app died | Reports it the next time it starts |
+
+A native app keeps its reports on disk, in the folder `faults`, until [Abbey](../abbey) has them. Nothing leaves the device before `main.swift` says where to, first thing:
+
+```swift
+Faults.start(abbey: URL(string: "https://…"))
+```
+
+On the web, `launch` takes the address as its third argument.
+
+Reports leave out addresses, file paths' user names and long identifiers (`scrub`). The same fault is reported the 1st, 10th, 100th time and so on. To read the stack of a crash, use the binary it came from: `atos -o Finer.app/Contents/MacOS/Finer -offset 0x…`; for JS, build with a source map and keep it.
+
+Not covered yet: an app that hangs without crashing, and a rejected promise nobody handles in a native app (JavaScriptCore has no public way to hear of it; Effects are not affected).
 
 ## Adding a control
 
@@ -58,11 +85,11 @@ If every app could use it, add it here: write the class and a `case` for it in `
 ## Checking
 
 ```bash
-npm run check && npm test
+pnpm check && pnpm test
 ```
 
 ```bash
-npm run test:mac
+pnpm test:mac
 ```
 
-The second one builds a real Mac app and operates it like a user would. `example/build.sh ios` builds for iOS, and `npm run dev` serves the web version (the task list is at `/tasks.html`).
+The second one builds a real Mac app and operates it like a user would. `example/build.sh ios` builds for iOS, and `pnpm dev` serves the web version (the task list is at `/tasks.html`).

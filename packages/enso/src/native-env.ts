@@ -10,8 +10,8 @@ g.setInterval ??= (f: () => void, ms = 0) => {
   return handle
 }
 g.clearInterval ??= (handle: { id: number }) => native.clearTimer(handle.id)
-g.queueMicrotask ??= (f: () => void) => void Promise.resolve().then(f)
-g.reportError ??= (e: unknown) => native.log(`error: ${e instanceof Error ? `${e.message}\n${e.stack}` : e}`)
+g.queueMicrotask ??= (f: () => void) => void Promise.resolve().then(f).catch(g.reportError)
+g.reportError ??= (e: unknown) => g.__fault("callback", e) // defined in native.ts
 g.performance ??= { now: () => native.now(), timeOrigin: Date.now() }
 const print = (...args: unknown[]) => native.log(args.map(String).join(" "))
 g.console = { log: print, info: print, debug: print, warn: print, error: print, trace: print, group: print, groupCollapsed: print, groupEnd: () => {} }

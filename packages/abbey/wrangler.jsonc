@@ -1,0 +1,17 @@
+{
+  "$schema": "./node_modules/wrangler/config-schema.json",
+  "name": "abbey",
+  "main": "src/worker.ts",
+  "compatibility_date": "2026-12-01",
+  "workers_dev": true,
+  "observability": { "enabled": true },
+  // The first deploy creates the database and writes its id in here
+  "d1_databases": [{ "binding": "DB", "database_name": "abbey" }],
+  // How many requests a minute one sender may make, and all the copies of one app together: an app that goes wild must not drown out the others
+  "ratelimits": [
+    { "name": "PER_SENDER", "namespace_id": "4301", "simple": { "limit": 10, "period": 60 } },
+    { "name": "PER_APP", "namespace_id": "4302", "simple": { "limit": 600, "period": 60 } }
+  ],
+  // Once a day, to delete what is too old
+  "triggers": { "crons": ["17 4 * * *"] }
+}

@@ -31,7 +31,7 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
       const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n")
       rest = lines.pop()!
       for (const line of lines) {
-        if (!line.startsWith("@")) { logs.push(line); continue }
+        if (!line.startsWith("@{")) { logs.push(line); continue } // the brace matters: a line of a JS stack may start with "@" too
         const { seq, value, error } = JSON.parse(line.slice(1))
         const call = waiting.get(seq)
         waiting.delete(seq)

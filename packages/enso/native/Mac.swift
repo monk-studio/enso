@@ -507,9 +507,9 @@ final class Select: NSPopUpButton, Control {
     switch key {
     case "options":
       let options = value as? [[String: String]] ?? []
-      values = options.map { $0["value"]! }
+      values = options.map { $0["value"] ?? "" }
       removeAllItems()
-      addItems(withTitles: options.map { $0["title"]! })
+      addItems(withTitles: options.map { $0["title"] ?? "" })
     case "value": self.value = value as? String ?? ""
     case "label": setAccessibilityLabel(value as? String); return true
     case "enabled": isEnabled = value as? Bool ?? true; return true
@@ -764,11 +764,12 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
   /// Identifier and name of each button
   private(set) var facts: [(id: String, label: String)] = []
   private func showActions() {
-    let list = (actions?.toArray() ?? []) as! [[String: Any]]
-    facts = list.map { ($0["id"] as! String, $0["label"] as! String) }
+    let list = (actions?.toArray() ?? []).map { $0 as? [String: Any] ?? [:] } // one button each, whatever is in it: the buttons are found by their position
+    if !list.allSatisfy({ $0["id"] is String && $0["label"] is String && $0["symbol"] is String }) { Faults.note("WrongType", "an action without an id, a label or a symbol", on: self, "actions") }
+    facts = list.map { ($0["id"] as? String ?? "", $0["label"] as? String ?? "") }
     buttons.segmentCount = list.count
     for (i, item) in list.enumerated() {
-      buttons.setImage(NSImage(systemSymbolName: item["symbol"] as! String, accessibilityDescription: facts[i].label), forSegment: i)
+      buttons.setImage(NSImage(systemSymbolName: item["symbol"] as? String ?? "", accessibilityDescription: facts[i].label), forSegment: i)
       buttons.setToolTip(facts[i].label, forSegment: i)
       buttons.setWidth(36, forSegment: i)
     }
@@ -792,7 +793,7 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
   /// Position in the window, for tests
   var actionsFrame: CGRect { buttons.convert(buttons.bounds, to: nil) }
   @objc private func navigate() { flex.handlers[arrows.selectedSegment == 0 ? "onBack" : "onForward"]?(NSNull()) }
-  @objc func command(_ item: NSMenuItem) { run(item.representedObject as! String) }
+  @objc func command(_ item: NSMenuItem) { if let name = item.representedObject as? String { run(name) } }
   func run(_ name: String) {
     // Let the UI reveal the search field first
     if name == "find" { DispatchQueue.main.async { [search] in search.beginSearchInteraction() } }
@@ -811,7 +812,7 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
     removeMenus()
     guard let bar = NSApp.mainMenu else { return }
     for (place, menu) in menus.enumerated() {
-      let title = menu["title"] as! String, items = menu["items"] as! [Any]
+      guard let title = menu["title"] as? String, let items = menu["items"] as? [Any] else { Faults.note("WrongType", "a menu without a title or items", on: self, "menus"); continue }
       let existing = bar.items.first { $0.identifier?.rawValue == menu["name"] as? String }
       let holder = existing ?? NSMenuItem(title: title, action: nil, keyEquivalent: "")
       if existing == nil { holder.submenu = NSMenu(title: title); added.append(holder) } else { bar.removeItem(holder) }
@@ -819,11 +820,13 @@ final class Chrome: NSView, Control, NSToolbarDelegate, NSSearchFieldDelegate, N
       for (i, value) in (items + (existing == nil ? [] : ["-"])).enumerated() {
         let item: NSMenuItem
         if let command = value as? [String: Any] {
-          item = NSMenuItem(title: command["title"] as! String, action: #selector(command(_:)), keyEquivalent: "")
+          item = NSMenuItem(title: command["title"] as? String ?? "", action: #selector(command(_:)), keyEquivalent: "")
           item.target = self
           item.representedObject = command["command"]
-          if command["front"] as? Bool == true { front.insert(command["command"] as! String) }
-          if command["through"] as? Bool == true { through.insert(command["command"] as! String) }
+          if let name = command["command"] as? String {
+            if command["front"] as? Bool == true { front.insert(name) }
+            if command["through"] as? Bool == true { through.insert(name) }
+          } else { Faults.note("WrongType", "a menu item without a command", on: self, "menus") }
           (item.keyEquivalent, item.keyEquivalentModifierMask) = shortcut(command["key"] as? String ?? "")
         } else { item = .separator() }
         holder.submenu!.insertItem(item, at: i)

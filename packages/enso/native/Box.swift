@@ -35,7 +35,7 @@ final class Box: Surface, Control {
     case "solid": solid = value as? Bool ?? false
     case "enabled": gated = true; off = value as? Bool == false; alphaValue = off ? 0.5 : 1; setAccessibilityEnabled(!off)
     case "transition": flex.transition = value as? String ?? ""
-    case "gradient": gradient = (value as? [[String: Any]] ?? []).map { (Double(number($0["at"]!)), $0["color"] as! String) }
+    case "gradient": gradient = (value as? [[String: Any]] ?? []).compactMap { stop in (stop["color"] as? String).map { (Double(number(stop["at"] ?? 0)), $0) } }
     #endif
     default: return false
     }

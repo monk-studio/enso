@@ -1,6 +1,7 @@
 // Core: signals + Effect's Scope. No DOM here; with another rendering layer it can drive a canvas or a game scene.
 
-import { Cause, type Context, Effect, Fiber, Queue, Scope, Stream } from "effect"
+import { Cause, type Context, Effect, Fiber, type Layer, Queue, Scope, Stream } from "effect"
+import { fault, type FaultKind } from "./faults"
 import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal"
 
 // ---- Signal ⇄ Stream: the only way in and out of the outside world ----
@@ -59,20 +60,28 @@ export const watch = <A>(read: Read<A>, react: (value: A) => void) =>
 
 export type Fork<R> = (effect: Effect.Effect<unknown, never, R | Scope.Scope>, scope?: Scope.Scope) => void
 
+/** An Effect that dies of something nobody expected reports it. Being interrupted is no fault */
+export const reporting = <A, E, R>(kind: FaultKind, effect: Effect.Effect<A, E, R>): Effect.Effect<A, E, R> =>
+  Effect.tapCause(effect, (cause) => Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.sync(() => fault(kind, Cause.squash(cause))))
+
 /** Runs an Effect in the given Scope; it is interrupted when the Scope closes. */
 export const forkWith =
-  <R>(context: Context.Context<R | Scope.Scope>, parent: Scope.Scope): Fork<R> =>
+  <R>(context: Context.Context<R | Scope.Scope>, parent: Scope.Scope, kind: FaultKind = "task"): Fork<R> =>
   (effect, scope = parent) => {
-    const logged = Effect.tapCause(effect, (cause) =>
-      Cause.hasInterruptsOnly(cause) ? Effect.void : Effect.logError(cause),
-    )
-    Fiber.runIn(Effect.runForkWith(context)(Scope.provide(logged, scope)), scope)
+    Fiber.runIn(Effect.runForkWith(context)(Scope.provide(reporting(kind, effect), scope)), scope)
   }
 
+/**
+ * Runs a whole app until it is interrupted. If it fails there is no UI left, so that is always reported.
+ * The services come separately, because they have to live as long as the app: provided to app itself, they would be gone as soon as the UI is built.
+ */
+export const run = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>, services: Layer.Layer<R, E2>): Fiber.Fiber<never, E | E2> =>
+  Effect.runFork(reporting("start", Effect.suspend(() => app).pipe(Effect.andThen(Effect.never), Effect.scoped, Effect.provide(services)) as Effect.Effect<never, E | E2>))
+
 /** Gets the current component's fork function: what it starts is interrupted on unmount. */
-export const forker = <R>(): Effect.Effect<Fork<R>, never, R | Scope.Scope> =>
+export const forker = <R>(kind?: FaultKind): Effect.Effect<Fork<R>, never, R | Scope.Scope> =>
   Effect.contextWith((context: Context.Context<R | Scope.Scope>) =>
-    Effect.map(Effect.scope, (scope) => forkWith<R>(context, scope)),
+    Effect.map(Effect.scope, (scope) => forkWith<R>(context, scope, kind)),
   )
 
 /** Memoized derived value: an unchanged result does not disturb anything downstream. Put it between frequent sources, such as scrolling, and what reads them. */

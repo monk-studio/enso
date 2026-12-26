@@ -3,6 +3,7 @@
 
 import { Context, Effect, Exit, Scope } from "effect"
 import { forker, forkWith, watch } from "./core"
+import { fault, locate, type Where } from "./faults"
 import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal"
 
 // ---- Host interface: this is all a new platform has to implement ----
@@ -110,6 +111,12 @@ export const element = (
   const scope = Context.get(context, Scope.Scope) as Scope.Scope
   const node = new UINode<any>(ops.create(type))
   const stops: Array<() => void> = []
+  /** Only worked out once something went wrong */
+  const where = (property: string): Where => {
+    let id = props.id
+    try { if (typeof id === "function") id = id() } catch { id = undefined }
+    return { control: type, property, ...(typeof id === "string" && { id }) }
+  }
 
   const build = () => {
     for (const key in props) {
@@ -119,11 +126,18 @@ export const element = (
         ops.set(node.host, key, value)
       } else if (isEvent(key)) {
         ops.set(node.host, key, (payload: unknown) => {
-          const result = value(payload)
-          if (Effect.isEffect(result)) forkWith<any>(context, scope)(result as Effect.Effect<unknown>)
+          try {
+            const result = value(payload)
+            if (Effect.isEffect(result)) forkWith<any>(context, scope)(result as Effect.Effect<unknown>)
+          } catch (error) { fault("event", error, where(key)) }
         })
       } else {
-        stops.push(unsafeWatch(value as Read<unknown>, (v) => ops.set(node.host, key, v)))
+        try {
+          stops.push(unsafeWatch(value as Read<unknown>, (v) => ops.set(node.host, key, v), () => where(key)))
+        } catch (error) {
+          locate(error, where(key))
+          throw error
+        }
       }
     }
     if (children.some(Effect.isEffect)) {
@@ -167,7 +181,10 @@ const increasing = (xs: ReadonlyArray<number>): Set<number> => {
   return out
 }
 
-/** List: every row has its own Scope and is reused by key; when a row is removed, its Scope closes. */
+/**
+ * List: every row has its own Scope and is reused by key; when a row is removed, its Scope closes.
+ * A row that cannot be built is reported and stays empty; the others are not affected.
+ */
 export const each = <A, R = never>(
   list: Read<ReadonlyArray<A>>,
   key: (item: A) => unknown,
@@ -175,7 +192,7 @@ export const each = <A, R = never>(
 ): View<never, R> =>
   Effect.gen(function* () {
     const ops = yield* Host
-    const fork = yield* forker<R | Host>()
+    const fork = yield* forker<R | Host>("build")
     const parent = yield* Effect.scope
     const rows = new Map<unknown, { item: Signal<A>; scope: Scope.Closeable; node: UINode }>()
     const fragment = new UINode()
@@ -214,8 +231,8 @@ export const each = <A, R = never>(
             node: new UINode(),
           })
           insert(ops, fragment, node, after)
-          // An async row takes its place first and is filled in when ready
-          fork(Effect.map(view(item), (content) => insert(ops, node, content)), scope)
+          // An async row takes its place first and is filled in when ready. Suspended, because view itself may throw, and then the rows after this one must still get their turn
+          fork(Effect.map(Effect.suspend(() => view(item)), (content) => insert(ops, node, content)), scope)
         }
         rows.set(k, row)
         cursor = row.node

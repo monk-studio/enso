@@ -11,6 +11,13 @@ import UIKit
 /// The system fetches images and audio by itself; it asks here first which request headers to send. Main thread only
 enum Dress { static var headers: (String) -> [String: String] = { _ in [:] } }
 
+/// JS handed over something of another type than agreed. That one property is skipped and reported
+private struct Mismatch: Error { let wanted: Any.Type, got: Any.Type }
+private func cast<T>(_ value: Any) throws -> T {
+  guard let right = value as? T else { throw Mismatch(wanted: T.self, got: type(of: value as AnyObject)) }
+  return right
+}
+
 final class Bridge {
   let root = Root()
   /// Optional second root, for the sidebar
@@ -26,11 +33,20 @@ final class Bridge {
   /// Controls the app adds itself: type name → how to make one
   var controls: [String: () -> Control] = [:]
 
+  init() { Faults.start() }
+
   /// extend: lets the app add a few functions of its own for JS
   func start(script: URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) throws {
     context.isInspectable = true // Safari's Develop menu can connect for debugging
-    context.exceptionHandler = { _, error in
-      print("JS exception: \(error?.toString() ?? "?")\n\(error?.objectForKeyedSubscript("stack")?.toString() ?? "")")
+    var starting = true
+    defer { starting = false }
+    // Whatever JS throws while Swift is calling it ends up here
+    context.exceptionHandler = { context, error in
+      guard let context, let error else { return }
+      let kind = starting ? "start" : "callback"
+      if let report = context.objectForKeyedSubscript("__fault"), report.isObject { report.call(withArguments: [kind, error]); return }
+      let part = { (key: String) in error.objectForKeyedSubscript(key) }
+      Faults.report(kind, js: part("name")?.toString() ?? "Error", part("message")?.toString() ?? "", line: Int(part("line")?.toInt32() ?? 0), column: Int(part("column")?.toInt32() ?? 0))
     }
     let native = JSValue(newObjectIn: context)!
     func expose(_ name: String, _ block: Any) { native.setObject(block, forKeyedSubscript: name as NSString) }
@@ -58,18 +74,21 @@ final class Bridge {
         #if os(macOS)
         made = made ?? macControl(type)
         #endif
-        guard let made else { fatalError("native does not know the control \(type)") }
-        view = made
+        if made == nil { Faults.note("UnknownControl", "native does not know the control \(type)") }
+        view = made ?? Box(.column) // an empty place, so the rest can go on
       }
       view.flex.type = type
       return view
     }
     let set: @convention(block) (JSValue, String, JSValue) -> Void = { [unowned self] node, key, value in
-      let view = node.toObject() as! Control
-      if apply(view, key, value) { mark(view) }
+      guard let view = node.toObject() as? Control else { return Faults.note("NotAControl", "set \(key) on something that is no control") }
+      do { if try apply(view, key, value) { mark(view) } } catch {
+        let why = (error as? Mismatch).map { "expected \($0.wanted), got \($0.got)" } ?? "\(type(of: error))"
+        Faults.note("WrongType", why, on: view, key)
+      }
     }
     let insert: @convention(block) (JSValue, JSValue, JSValue) -> Void = { parent, child, before in
-      let target = parent.toObject() as! PView, view = child.toObject() as! PView
+      guard let target = parent.toObject() as? PView, let view = child.toObject() as? PView else { return Faults.note("NotAControl", "insert with something that is no control") }
       let container = (target as? Wrapper)?.content ?? target
       #if os(macOS)
       if let box = view as? Box, !box.flex.transition.isEmpty, box.superview == nil, container.window != nil { box.flex.entering = true }
@@ -86,7 +105,7 @@ final class Bridge {
       mark(container)
     }
     let remove: @convention(block) (JSValue) -> Void = { [unowned self] node in
-      let view = node.toObject() as! PView
+      guard let view = node.toObject() as? PView else { return Faults.note("NotAControl", "remove something that is no control") }
       let parent = view.superview
       release(view)
       #if os(macOS)
@@ -178,10 +197,14 @@ final class Bridge {
     expose("notifyAllowed", notifyAllowed); expose("notify", notify); expose("picturesSize", picturesSize); expose("picturesClear", picturesClear)
     expose("shopProducts", shopProducts); expose("shopBuy", shopBuy); expose("shopBought", shopBought); expose("shopListen", shopListen); expose("shopReview", shopReview)
     expose("fileSize", fileSize); expose("fileUrl", fileUrl); expose("networkListen", networkListen)
+    let report: @convention(block) (String) -> Void = { Faults.report($0) }
+    expose("report", report)
     extend(expose)
 
     context.setObject(native, forKeyedSubscript: "__native" as NSString)
-    context.evaluateScript(try String(contentsOf: script, encoding: .utf8), withSourceURL: script)
+    let code = try Data(contentsOf: script)
+    Faults.running(code)
+    context.evaluateScript(String(decoding: code, as: UTF8.self), withSourceURL: script)
   }
 
   /// Lets JS wrap up before quitting (closing every Scope), waiting only so long.
@@ -195,7 +218,7 @@ final class Bridge {
   }
 
   /// Returns whether this change affects layout.
-  private func apply(_ view: Control, _ key: String, _ value: JSValue) -> Bool {
+  private func apply(_ view: Control, _ key: String, _ value: JSValue) throws -> Bool {
     let flex = view.flex
     if key.hasPrefix("on") {
       flex.handlers[key] = { value.call(withArguments: [$0]) }
@@ -214,13 +237,13 @@ final class Bridge {
     case "width": flex.width = number(raw)
     case "height": flex.height = number(raw)
     case "aspect": flex.aspect = number(raw)
-    case "belowToolbar": flex.belowToolbar = raw as! Bool
+    case "belowToolbar": flex.belowToolbar = try cast(raw)
     case "x": flex.x = number(raw)
     case "y": flex.y = number(raw)
     case "glide": flex.glide = number(raw); return false
-    case "align": flex.align = raw as! String
-    case "justify": flex.justify = raw as! String
-    case "visible": flex.visible = raw as! Bool; view.isHidden = !flex.visible
+    case "align": flex.align = try cast(raw)
+    case "justify": flex.justify = try cast(raw)
+    case "visible": flex.visible = try cast(raw); view.isHidden = !flex.visible
     case "id":
       flex.id = (raw as? String).flatMap { $0.isEmpty ? nil : $0 }
       #if os(macOS)
@@ -238,7 +261,7 @@ final class Bridge {
       return false
     default:
       if let name = raw as? String, name == "accent" || (key == "kind" && ["primary", "plain"].contains(name)) { flex.tints[key] = name } else { flex.tints[key] = nil }
-      if !view.set(key, raw) { print("native does not know the property \(key) (\(type(of: view)))") }
+      if !view.set(key, raw) { Faults.note("UnknownProperty", "native does not know this property", on: view, key) }
       return ["text", "size", "weight", "lines", "symbol", "kind", "offset", "reveal", "sideways", "options"].contains(key)
     }
     return true

@@ -3,6 +3,11 @@
   "version": "0.1.0",
   "description": "UI framework built on signals and Effect: one TypeScript codebase, with native controls on the web, macOS and iOS",
   "private": true,
+  "repository": {
+    "type": "git",
+    "url": "git+ssh://git@github.com/monk-studio/enso.git",
+    "directory": "packages/enso"
+  },
   "type": "module",
   "files": ["src", "native"],
   "exports": {
@@ -12,6 +17,7 @@
     "./native": "./src/native.ts",
     "./native/*": "./native/*",
     "./native-globals": "./src/native-globals.d.ts",
+    "./faults": "./src/faults.ts",
     "./system": "./src/system.ts",
     "./fetch-http": "./src/fetch-http.ts",
     "./testing": "./src/testing.ts",
