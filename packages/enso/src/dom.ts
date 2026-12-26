@@ -22,7 +22,7 @@ const COLORS: Record<string, string> = {
   separator: "color-mix(in srgb, CanvasText 15%, transparent)",
 }
 const color = (c: string) => COLORS[c] ?? c
-const px = (n: unknown) => `${n}px`
+const px = (n: unknown) => `${String(n)}px`
 const FLEX: Record<string, string> = { start: "flex-start", end: "flex-end", between: "space-between" }
 
 const TAGS: Record<string, string> = { text: "span", button: "button", input: "input", password: "input", toggle: "input" }
@@ -95,7 +95,7 @@ const html: HostOps = {
     if (typeof value === "function") el.addEventListener(key.slice(2).toLowerCase(), value as EventListener)
     else if (key in el) Reflect.set(el, key, value)
     else if (value === false || value == null) el.removeAttribute(key)
-    else el.setAttribute(key, String(value))
+    else el.setAttribute(key, String(value)) // oxlint-disable-line typescript/no-base-to-string -- h takes any attribute
   },
 }
 
@@ -125,7 +125,7 @@ export const h = <K extends keyof Tags, P extends Props, C extends ReadonlyArray
   ...children: C
 ): Effect.Effect<UINode<Tags[K]>, ErrorOf<C[number]>, HandlerNeeds<P> | NeedsOf<C[number]> | Dom | Host | Scope.Scope> =>
   Effect.contextWith((context: Context.Context<any>) =>
-    element(Context.get(context, Dom) as HostOps, context, tag, props, children.map((c) => (isNode(c) ? c : textNode(c)))),
+    element(Context.get(context, Dom), context, tag, props, children.map((c) => (isNode(c) ? c : textNode(c)))),
   ) as any
 
 export const DomHost = Layer.mergeAll(Layer.succeed(Host, portable), Layer.succeed(Dom, html))

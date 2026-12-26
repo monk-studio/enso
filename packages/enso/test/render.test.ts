@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vitest"
 import { Effect, Exit, Scope } from "effect"
 import { button, column, each, mount, signal, text, type View, when } from "@monk-studio/enso"
 import { Mem, memory, random } from "@monk-studio/enso/testing"
@@ -49,7 +49,7 @@ test("list: after 1500 random inserts, removals, moves and updates, order, node 
       if (nodes.has(r.id)) expect(cells[i]).toBe(nodes.get(r.id)!)
       nodes.set(r.id, cells[i])
     })
-    expect([...alive].sort()).toEqual(rows.map((r) => r.id).sort())
+    expect(alive).toEqual(new Set(rows.map((r) => r.id)))
   }
   close()
   await tick()

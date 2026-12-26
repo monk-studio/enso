@@ -1,14 +1,14 @@
 // Every way something can go wrong in JS: it is reported once, as data, with where it was, and the rest of the UI goes on
-import { afterEach, beforeEach, expect, spyOn, test } from "bun:test"
+import { afterEach, beforeEach, expect, test, vi } from "vitest"
 import { Context, Data, Effect, Exit, Fiber, Layer, Scope } from "effect"
 import { button, column, each, type Fault, fault, forker, mount, signal, text, type View, when } from "@monk-studio/enso"
 import { run } from "../src/core"
 import { frames, scrub, sendFaultsTo } from "@monk-studio/enso/faults"
 import { Mem, memory } from "@monk-studio/enso/testing"
 
-let faults: Fault[] = [], quiet: ReturnType<typeof spyOn>
-beforeEach(() => { faults = []; sendFaultsTo((one) => faults.push(one)); quiet = spyOn(console, "error").mockImplementation(() => {}) })
-afterEach(() => { sendFaultsTo(undefined); quiet.mockRestore() })
+let faults: Fault[] = []
+beforeEach(() => { faults = []; sendFaultsTo((one) => faults.push(one)); vi.spyOn(console, "error").mockImplementation(() => {}) })
+afterEach(() => { sendFaultsTo(undefined); vi.restoreAllMocks() })
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 const render = (view: View) => {

@@ -10,7 +10,7 @@ pnpm install
 ```
 
 ```bash
-pnpm check && pnpm test
+pnpm check && pnpm lint && pnpm test
 ```
 
 ```bash

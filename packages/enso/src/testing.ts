@@ -198,7 +198,7 @@ export const memoryDriver = async <R>(
     Effect.gen(function* () {
       const context = yield* Layer.build(services)
       for (const [i, view] of views.entries()) yield* mount(view as View, roots[i]).pipe(Effect.provideContext(context as any))
-    }).pipe(Effect.provide(layer), Scope.provide(scope)) as Effect.Effect<void>,
+    }).pipe(Effect.provide(layer), Scope.provide(scope)),
   )
 
   const shown = (n: Mem) => n.props.visible !== false
@@ -310,7 +310,7 @@ export const memoryDriver = async <R>(
       let items = menuOf(id), item: any
       for (const step of title.split(" > ")) {
         item = items.find((i) => i.title === step)
-        if (!item) throw new Error(`the menu has no ${step}, only ${titles(items)}`)
+        if (!item) throw new Error(`the menu has no ${step}, only ${titles(items).join(", ")}`)
         if (item.enabled === false) throw new Error(`the menu item ${step} is disabled`)
         items = item.items ?? []
       }

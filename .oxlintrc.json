@@ -1,0 +1,23 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "vitest"],
+  "categories": {
+    "correctness": "error"
+  },
+  "options": {
+    "typeAware": true
+  },
+  "rules": {
+    // A promise nobody waits for loses its error: on native, JavaScriptCore does not even report it
+    "typescript/no-misused-promises": "error",
+    "typescript/no-unnecessary-type-assertion": "error",
+    // Wrong here, and its fix would break things: a signal copies its subscribers because they change while it tells them,
+    // and .map on typed arrays gives typed arrays
+    "unicorn/no-useless-spread": "off",
+    // Tests that try hundreds of random cases check what applies to each
+    "vitest/no-conditional-expect": "off"
+  },
+  "env": {
+    "builtin": true
+  }
+}

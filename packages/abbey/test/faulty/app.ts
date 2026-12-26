@@ -11,7 +11,7 @@ if (how === "script") boom("while the script loads")
 
 const js: View = Effect.gen(function* () {
   const n = signal(1), rows = signal(["a"])
-  const press = (what: string, act: () => unknown) => button({ id: what, onPress: act as () => void }, what)
+  const press = (what: string, act: () => void) => button({ id: what, onPress: act }, what)
   const ui = yield* column({},
     press("event", () => boom("in a handler")),
     press("deep", () => { const f = (): number => 1 + f(); f() }),
@@ -24,7 +24,7 @@ const js: View = Effect.gen(function* () {
   // What TypeScript would not let through, but a mistake in a cast would
   wait(150, () => {
     const box = bridge.create("column") as any
-    bridge.create("hologram"); bridge.set(box, "align", 7); bridge.set(box, "glow", true); bridge.set({} as any, "text", "x"); bridge.insert(box, {} as any, null)
+    bridge.create("hologram"); bridge.set(box, "align", 7); bridge.set(box, "glow", true); bridge.set({}, "text", "x"); bridge.insert(box, {}, null)
   })
   return ui
 })

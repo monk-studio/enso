@@ -11,7 +11,7 @@ type Row = Record<string, any>
 const all: string[] = process.argv.slice(2), local = all.includes("--local"), [first, id, ...name] = all.filter((a) => a !== "--local")
 const ask = (sql: string): Row[] =>
   JSON.parse(execFileSync("wrangler", ["d1", "execute", "DB", local ? "--local" : "--remote", "--json", "--command", sql], { encoding: "utf8" }))[0].results
-const stop = (why: string): never => { console.error(why); return process.exit(1) as never }
+const stop = (why: string): never => { console.error(why); return process.exit(1) }
 const quoted = (text: string) => `'${text.replaceAll("'", "''")}'`
 const app = (text: string | undefined) => (text && /^[\w.-]+$/.test(text) ? quoted(text) : stop("expected a bundle identifier, such as com.example.app"))
 const time = (ms: number) => new Date(ms).toLocaleString("sv")

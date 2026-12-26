@@ -18,7 +18,7 @@ type Built<P, C extends ReadonlyArray<unknown> = []> = Effect.Effect<
 const make = (type: string) => ({ menu, ...props }: Record<string, any>, ...children: ReadonlyArray<Child>): any =>
   Effect.contextWith((context: Context.Context<any>) =>
     // A menu is not a reactive property; wrap it, so it is not taken for a signal and subscribed to
-    element(Context.get(context, Mac) as HostOps, context, type, menu ? { ...props, menu: { open: menu } } : props, children))
+    element(Context.get(context, Mac), context, type, menu ? { ...props, menu: { open: menu } } : props, children))
 
 export interface MenuItem {
   /** "-" is a separator */

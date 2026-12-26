@@ -8,7 +8,7 @@ const MOST_BYTES = 512 * 1024, MOST_REPORTS = 50, DAYS = 90
 type Fields = Record<string, unknown>
 const object = (x: unknown): Fields => (typeof x === "object" && x !== null && !Array.isArray(x) ? (x as Fields) : {})
 /** Anyone can send anything here: nothing is stored longer than in a real report, and nothing that would do something to the terminal it is printed in */
-const string = (x: unknown, most: number): string | undefined => (typeof x === "string" && x !== "" ? x.slice(0, most).replace(/[\x00-\x1f\x7f-\x9f]+/g, " ") : undefined)
+const string = (x: unknown, most: number): string | undefined => (typeof x === "string" && x !== "" ? x.slice(0, most).replace(/\p{Cc}+/gu, " ") : undefined)
 const whole = (x: unknown): number | undefined => (Number.isSafeInteger(x) && (x as number) >= 0 ? (x as number) : undefined)
 
 export interface Row {

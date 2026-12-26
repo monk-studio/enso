@@ -1,4 +1,4 @@
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { afterAll, beforeAll, expect, test } from "vitest"
 import type { FaultKind, Report } from "@monk-studio/enso/faults"
 import { KINDS, read, sameness } from "../src/faults.ts"
 import { startAbbey } from "./abbey.ts"
@@ -79,7 +79,7 @@ test("an app that goes wild has to wait, the others do not", async () => {
 test("nothing that arrives can grow without end or control a terminal", () => {
   const huge = read({ ...report(), name: "n".repeat(9999), message: "\x1b[2Jm".repeat(9999), stack: Array(500).fill({ name: "f".repeat(9999), line: -1, extra: "x" }), where: { control: ["x"], id: "i".repeat(9999) } })!
   expect(JSON.stringify(huge).length).toBeLessThan(12_000)
-  expect(huge.message).not.toMatch(/[\x00-\x1f]/)
+  expect(huge.message).not.toMatch(/\p{Cc}/u)
   expect(huge.control).toBeNull()
   expect(Object.keys(JSON.parse(huge.stack)[0])).toEqual(["name"])
 })

@@ -38,7 +38,7 @@ const subjects = { react: react(roots.react), enso: enso(roots.enso) }
         const t0 = performance.now()
         await c.run(s, rows)
         const t1 = performance.now()
-        void (roots[k] as HTMLElement).offsetHeight
+        void roots[k].getBoundingClientRect()
         const t2 = performance.now()
         const n = roots[k].querySelectorAll("tr").length
         if (n !== c.expect(rows)) throw new Error(`${k} ${name}: ${n} rows`)

@@ -1,4 +1,4 @@
-import { expect, test } from "bun:test"
+import { expect, test } from "vitest"
 import { edgePull, grid, occupant, shifted } from "../src/grid"
 import { random } from "@monk-studio/enso/testing"
 

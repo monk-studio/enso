@@ -108,7 +108,7 @@ export const element = (
   props: Readonly<Record<string, unknown>>,
   children: ReadonlyArray<Child>,
 ): Effect.Effect<UINode<any>, any> => {
-  const scope = Context.get(context, Scope.Scope) as Scope.Scope
+  const scope = Context.get(context, Scope.Scope)
   const node = new UINode<any>(ops.create(type))
   const stops: Array<() => void> = []
   /** Only worked out once something went wrong */

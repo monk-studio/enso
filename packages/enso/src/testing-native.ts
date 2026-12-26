@@ -1,5 +1,7 @@
 // Driver for the real app: starts the test build and talks to it in JSON, one message per line (see native/Driver.swift).
 
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { type Driver, flatten, type Node } from "./testing"
 
 export interface NativeDriver extends Driver {
@@ -21,14 +23,16 @@ export interface NativeDriver extends Driver {
 }
 
 export const nativeDriver = async (app: string, env: Record<string, string> = {}, args: ReadonlyArray<string> = []): Promise<NativeDriver> => {
-  const child = Bun.spawn([app, ...args], { stdin: "pipe", stdout: "pipe", stderr: "ignore", env: { ...process.env, ...env } })
+  const child = spawn(app, args, { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, ...env } })
+  const exited = new Promise<void>((done) => child.once("exit", () => done()))
+  child.stdin.on("error", () => {}) // it quit in the middle of a command: whoever waits for the answer hears about it below
+  await once(child, "spawn")
   const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
   const logs: string[] = []
   void (async () => {
     let rest = ""
-    const decoder = new TextDecoder()
-    for await (const chunk of child.stdout) {
-      const lines = (rest + decoder.decode(chunk, { stream: true })).split("\n")
+    for await (const chunk of child.stdout.setEncoding("utf8")) {
+      const lines = (rest + chunk).split("\n")
       rest = lines.pop()!
       for (const line of lines) {
         if (!line.startsWith("@{")) { logs.push(line); continue } // the brace matters: a line of a JS stack may start with "@" too
@@ -47,7 +51,6 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
     new Promise<A>((resolve, reject) => {
       waiting.set(++seq, { resolve, reject })
       child.stdin.write(`${JSON.stringify({ seq, do: name, ...args })}\n`)
-      child.stdin.flush()
     })
   return {
     logs,
@@ -71,7 +74,7 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
     point: (x, y) => send("point", { x, y }),
     keys: (id, text) => send("keys", { id, text }),
     ask: (name) => send("ask", { name }),
-    quit: async () => { await send("quit").catch(() => {}); await child.exited },
+    quit: async () => { await send("quit").catch(() => {}); await exited },
     grab: (id) => send("grab", { id }),
     pull: (to, within) => send("pull", { to, within }),
     drop: () => send("drop"),
@@ -85,6 +88,6 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
     resize: (width, height) => send("resize", { width, height }),
     shot: (path, pane) => send("shot", { path, pane }),
     scrollBench: (id, frames, step) => send("scroll-bench", { id, frames, step }),
-    close: async () => { child.stdin.end(); await child.exited },
+    close: async () => { child.stdin.end(); await exited },
   }
 }

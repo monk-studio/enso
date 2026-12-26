@@ -1,6 +1,6 @@
-// System capabilities for tests. The database is real SQLite (built into bun); files and network state live in memory. Tests only: no other code should import this.
+// System capabilities for tests. The database is real SQLite (built into Node); files and network state live in memory. Tests only: no other code should import this.
 
-import { Database as Sqlite } from "bun:sqlite"
+import { DatabaseSync as Sqlite } from "node:sqlite"
 import { Effect, Layer } from "effect"
 import { FetchHttp } from "./fetch-http"
 import { type Cell, Database, DatabaseFailure, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Product, Secrets, Shell, Shop, ShopFailure, type Sql, Storage } from "./system"
@@ -8,22 +8,35 @@ import { type Cell, Database, DatabaseFailure, Files, HttpFailure, inMemory, Net
 /** Works in the background and answers later, never on the spot, just like the real one */
 const later = Effect.promise(() => new Promise<void>((done) => setImmediate(done)))
 
+/** Rows as lists of cells, in the order of the columns */
+const prepare = (db: Sqlite, sql: string) => {
+  const statement = db.prepare(sql)
+  statement.setReturnArrays(true)
+  return (args: ReadonlyArray<Cell>) => statement.all(...args) as unknown as Cell[][]
+}
+/** All of it or nothing */
+const together = (db: Sqlite, work: ReadonlyArray<Sql>) => {
+  db.exec("BEGIN")
+  try {
+    const rows = work.map(({ sql, args = [], each = [args] }) => each.flatMap(prepare(db, sql)))
+    db.exec("COMMIT")
+    return rows
+  } catch (e) { db.exec("ROLLBACK"); throw e }
+}
+
 export const memoryDatabase = (open = new Map<string, Sqlite>()) => {
   const of = (name: string) => {
-    if (!open.has(name)) { const db = new Sqlite(":memory:"); db.run("PRAGMA foreign_keys = ON"); open.set(name, db) }
+    if (!open.has(name)) { const db = new Sqlite(":memory:"); db.exec("PRAGMA foreign_keys = ON"); open.set(name, db) }
     return open.get(name)!
   }
   const under = (name: string) => [...open.keys()].filter((n) => n === name || n.startsWith(`${name}/`))
   return Layer.succeed(Database, {
     run: (name, work) => Effect.andThen(later, Effect.try({
-      try: () => {
-        const db = of(name)
-        return db.transaction((all: ReadonlyArray<Sql>) => all.map(({ sql, args = [], each = [args] }) => each.flatMap((a) => db.query(sql).values(...a as Cell[]) as Cell[][])))(work)
-      },
+      try: () => together(of(name), work),
       catch: (e) => new DatabaseFailure({ detail: String(e) }),
     })),
     drop: (name) => Effect.andThen(later, Effect.sync(() => under(name).forEach((n) => { open.get(n)!.close(); open.delete(n) }))),
-    size: (name) => Effect.andThen(later, Effect.sync(() => under(name).reduce((all, n) => all + (open.get(n)!.query("SELECT page_count * page_size FROM pragma_page_count, pragma_page_size").values()[0][0] as number), 0))),
+    size: (name) => Effect.andThen(later, Effect.sync(() => under(name).reduce((all, n) => all + (prepare(open.get(n)!, "SELECT page_count * page_size FROM pragma_page_count, pragma_page_size")([])[0][0] as number), 0))),
   })
 }
 

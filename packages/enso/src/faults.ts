@@ -99,10 +99,10 @@ const described = (error: unknown): Pick<Fault, "name" | "message" | "stack"> =>
 }
 const read = (error: unknown): Pick<Fault, "name" | "message" | "stack"> => {
   if (typeof error === "object" && error !== null) {
-    const { _tag, name, message, stack } = error as Record<string, unknown>
+    const { _tag, name = error.constructor?.name ?? "Object", message = "", stack } = error as Record<string, unknown>
     return {
-      name: scrub(String(_tag ?? name ?? error.constructor?.name ?? "Object"), 100),
-      message: scrub(String(message ?? "")),
+      name: scrub(String(_tag ?? name), 100),
+      message: scrub(String(message)),
       stack: frames(stack),
     }
   }

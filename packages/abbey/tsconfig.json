@@ -8,7 +8,7 @@
     "noUnusedLocals": true,
     "skipLibCheck": true,
     "allowImportingTsExtensions": true,
-    "types": ["@cloudflare/workers-types", "bun"],
+    "types": ["@cloudflare/workers-types", "node"],
     "noEmit": true
   },
   "include": ["src", "scripts", "test"]

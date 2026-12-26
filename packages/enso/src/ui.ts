@@ -69,7 +69,7 @@ type Built<P, C extends ReadonlyArray<unknown> = []> = Effect.Effect<
 
 const make = (type: string, props: object, children: ReadonlyArray<Child> = []): any =>
   Effect.contextWith((context: Context.Context<any>) =>
-    element(Context.get(context, Host) as Host["Service"], context, type, props as Record<string, unknown>, children),
+    element(Context.get(context, Host), context, type, props as Record<string, unknown>, children),
   )
 
 const box = (type: string) =>

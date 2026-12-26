@@ -7,8 +7,8 @@
   "type": "module",
   "scripts": {
     "check": "tsc",
-    "test": "bun test test/worker.test.ts",
-    "test:mac": "bun test test/apps.test.ts",
+    "test": "vitest run test/worker.test.ts",
+    "test:mac": "vitest run test/apps.test.ts",
     "dev": "CI=1 wrangler d1 migrations apply DB --local && wrangler dev",
     "deploy": "wrangler deploy && CI=1 wrangler d1 migrations apply DB --remote",
     "abbey": "node scripts/abbey.ts"
@@ -16,9 +16,11 @@
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",
     "@monk-studio/enso": "workspace:*",
-    "@types/bun": "^1.5.0",
+    "@types/node": "^26.6.12",
     "effect": "^4.2.2",
     "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2",
     "wrangler": "^4.177.0"
   }
 }

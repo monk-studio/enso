@@ -2,9 +2,11 @@
 # Builds the faulty app out of the framework as it is right now
 set -e
 cd "$(dirname "$0")"
+PATH=$PWD/../../node_modules/.bin:$PATH
 app=build/Faulty.app
 rm -rf "$app"; mkdir -p "$app/Contents/MacOS" "$app/Contents/Resources"
-bun build app.ts --format=iife --target=browser --minify --outfile="$app/Contents/Resources/app.js" >/dev/null
+vite build --logLevel warn
+cp build/js/app.js "$app/Contents/Resources/"
 cat > "$app/Contents/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>

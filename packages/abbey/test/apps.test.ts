@@ -1,33 +1,38 @@
 // From one end to the other: a real app breaks, and what it was arrives here. macOS only.
 // The crashes are real, so macOS also makes its own reports of them, in ~/Library/Logs/DiagnosticReports
-import { afterAll, beforeAll, expect, test } from "bun:test"
+import { spawn } from "node:child_process"
+import { once } from "node:events"
 import { existsSync, mkdtempSync, readdirSync } from "node:fs"
+import { createServer } from "node:http"
+import type { AddressInfo } from "node:net"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
+import { text } from "node:stream/consumers"
+import { afterAll, beforeAll, expect, test } from "vitest"
 import { startAbbey } from "./abbey.ts"
 
-const app = join(import.meta.dir, "faulty/build/Faulty.app/Contents/MacOS/Faulty")
+const app = join(import.meta.dirname, "faulty/build/Faulty.app/Contents/MacOS/Faulty")
 let abbey: Awaited<ReturnType<typeof startAbbey>>, senders = 0
 /** Stands between the apps and Abbey, so that each request comes from somebody else, as it would outside. From one address, Abbey takes only so many a minute */
-const world = Bun.serve({ port: 0, fetch: async (request) => {
-  const { pathname } = new URL(request.url)
-  return fetch(abbey.url + pathname, { method: request.method, headers: { "cf-connecting-ip": `10.0.0.${++senders}` }, body: await request.text() })
-} })
+const world = createServer((request, answer) => void (async () => {
+  const from = await fetch(abbey.url + request.url, { method: request.method, headers: { "cf-connecting-ip": `10.0.0.${++senders}` }, body: await text(request) })
+  answer.writeHead(from.status).end(await from.text())
+})())
 beforeAll(async () => {
-  const building = Bun.spawn([join(import.meta.dir, "faulty/build.sh")], { stdout: "inherit", stderr: "inherit" })
+  const built = once(spawn(join(import.meta.dirname, "faulty/build.sh"), { stdio: "inherit" }), "exit")
   abbey = await startAbbey("dev.enso.faulty")
-  expect(await building.exited).toBe(0)
+  await once(world.listen(0, "127.0.0.1"), "listening")
+  if ((await built)[0] !== 0) throw new Error("the faulty app does not build")
 }, 180_000)
-afterAll(async () => { await world.stop(true); await abbey.stop() })
+afterAll(async () => { world.close(); world.closeAllConnections(); await abbey.stop() })
 
 const newStore = () => mkdtempSync(join(tmpdir(), "faulty-"))
 /** One start of the app until it ends by itself. The signal it died of, or its exit code */
-const start = async (how: string, store: string, address = world.url.href) => {
+const start = async (how: string, store: string, address = `http://127.0.0.1:${(world.address() as AddressInfo).port}`) => {
   // Without this, macOS asks after a crash whether to open the windows again, in a dialog that waits for whoever sits at this Mac
-  const child = Bun.spawn([app, "-ApplePersistenceIgnoreState", "YES"], { env: { ...process.env, BREAK: how, STORE: store, ...(address && { ABBEY: address }) }, stdout: "pipe", stderr: "ignore", timeout: 20_000 })
-  const log = await new Response(child.stdout).text()
-  await child.exited
-  return { ended: child.signalCode ?? child.exitCode, log }
+  const child = spawn(app, ["-ApplePersistenceIgnoreState", "YES"], { env: { ...process.env, BREAK: how, STORE: store, ...(address && { ABBEY: address }) }, stdio: "ignore", timeout: 20_000 })
+  const [code, signal] = await once(child, "exit")
+  return { ended: signal ?? code }
 }
 const waiting = (store: string) => (existsSync(join(store, "faults")) ? readdirSync(join(store, "faults")).filter((f) => f.endsWith(".json") || f.endsWith(".crash")) : [])
 const arrived = async () => (await abbey.sql("SELECT * FROM faults ORDER BY at")).map((r) => ({ ...r, stack: JSON.parse(r.stack) as Array<Record<string, any>> }) as Record<string, any>)
@@ -91,7 +96,7 @@ test("an exception AppKit catches is reported, and the app goes on", async () =>
 
 test("the app does not even start: the script is broken, or its first Effect fails", async () => {
   await Promise.all(["script", "launch"].map((how) => start(how, newStore())))
-  expect((await arrived()).filter((r) => r.kind === "start").map((r) => r.message).toSorted()).toEqual(["no services", "while the script loads"])
+  expect((await arrived()).filter((r) => r.kind === "start").map((r) => r.message as string).toSorted()).toEqual(["no services", "while the script loads"])
 }, 30_000)
 
 test("offline, or without an address, reports stay on disk; once it can, it sends them", async () => {
