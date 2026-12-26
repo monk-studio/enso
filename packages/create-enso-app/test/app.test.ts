@@ -1,7 +1,7 @@
 // Creates an app the way a person would and puts it to use: its own checks and tests, on the web, the Mac and the iPhone. macOS only.
 // Xcode has to build it: Apple's own library reads project files that Xcode then refuses
 import { spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync } from "node:fs"
+import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { text } from "node:stream/consumers"
@@ -35,4 +35,14 @@ test.concurrent("the iPhone app builds, from an Xcode that was opened from the D
     app, { HOME, USER, SHELL, TMPDIR, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" })
   expect(built).toEqual(fine)
   expect(readFileSync(join(out, "Debug-iphonesimulator", `${name}.app`, "app.js"), "utf8")).toContain(name)
+}, 180_000)
+
+// Runs after the ones above, since it changes the app
+test("a Mac build after only TypeScript changed is signed again", async () => {
+  const source = join(app, "app/app.ts"), bundle = join(app, "build/test/Debug", `${name}.app`)
+  expect(await run("pnpm", ["test:mac"])).toEqual(fine) // the first build is always signed; only a later one can go wrong
+  writeFileSync(source, readFileSync(source, "utf8").replaceAll("Add one", "One more"))
+  await run("pnpm", ["test:mac"]) // its own test may look for the old words; what counts here is the build
+  expect(readFileSync(join(bundle, "Contents/Resources/app.js"), "utf8")).toContain("One more")
+  expect(await run("codesign", ["--verify", "--strict", bundle])).toEqual(fine)
 }, 180_000)

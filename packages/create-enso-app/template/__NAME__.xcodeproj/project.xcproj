@@ -37,6 +37,9 @@
         {
           "kind": "script",
           "name": "Bundle the TypeScript",
+          "output-paths": [
+            "$(TARGET_BUILD_DIR)/$(UNLOCALIZED_RESOURCES_FOLDER_PATH)/app.js",
+          ],
           "run-on-every-build": true,
           "shell": "/bin/sh",
           "script": "[ -d node_modules ] || { echo \"error: Run pnpm install first\"; exit 1; }\nexec sh node_modules/@monk-studio/enso/xcode/bundle.sh",
