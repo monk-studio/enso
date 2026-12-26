@@ -124,11 +124,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
     show([.banner, .list])
   }
   func show(_ title: String, _ subtitle: String, _ image: String) {
-    #if os(macOS)
     ImageStore.shared.file(image) { self.send(title, subtitle, $0) }
-    #else
-    send(title, subtitle, nil)
-    #endif
   }
 }
 

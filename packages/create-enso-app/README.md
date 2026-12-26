@@ -4,7 +4,7 @@
 pnpm dlx "git+ssh://git@github.com/monk-studio/enso.git#main&path:/packages/create-enso-app" my-app
 ```
 
-This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode project that needs no further setup, and tests that run both in memory and on the real Mac app.
+This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode project that needs no further setup, and tests that run in memory, on the real Mac app and on the real iPhone app.
 
 | Option | |
 | --- | --- |
@@ -23,4 +23,4 @@ This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode pro
 
 ## Checking
 
-`pnpm test` checks what gets written. `pnpm test:mac` creates an app, runs its own checks and tests, operates the real Mac app and builds the iPhone one.
+`pnpm test` checks what gets written. `pnpm test:mac` creates an app, runs its own checks and tests, and operates the real Mac and iPhone apps.

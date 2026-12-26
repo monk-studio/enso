@@ -18,6 +18,9 @@ private func cast<T>(_ value: Any) throws -> T {
   return right
 }
 
+/// Takes a list of things with functions in them, which only make sense as the JS values they are
+protocol Lists { func take(_ key: String, _ value: JSValue) -> Bool }
+
 final class Bridge {
   let root = Root()
   /// Optional second root, for the sidebar
@@ -31,7 +34,9 @@ final class Bridge {
   private let path = NetworkWatch()
   private var quitting: JSValue?
   /// Controls the app adds itself: type name → how to make one
-  var controls: [String: () -> Control] = [:]
+  var controls: [String: () -> Control] = [:] { didSet { Bridge.controls = controls } }
+  /// The same, for bars at the top, which can hold one too
+  private(set) static var controls: [String: () -> Control] = [:]
 
   init() { Faults.start() }
 
@@ -69,10 +74,13 @@ final class Bridge {
       case "input": view = Input()
       case "password": view = Secret()
       case "toggle": view = Toggle()
+      case "image": view = Picture()
       default:
         var made = controls[type]?()
         #if os(macOS)
         made = made ?? macControl(type)
+        #else
+        made = made ?? phoneControl(type)
         #endif
         if made == nil { Faults.note("UnknownControl", "native does not know the control \(type)") }
         view = made ?? Box(.column) // an empty place, so the rest can go on
@@ -82,17 +90,16 @@ final class Bridge {
     }
     let set: @convention(block) (JSValue, String, JSValue) -> Void = { [unowned self] node, key, value in
       guard let view = node.toObject() as? Control else { return Faults.note("NotAControl", "set \(key) on something that is no control") }
-      do { if try apply(view, key, value) { mark(view) } } catch {
+      do { if try apply(view, key, value) { mark(view); view.flex.keeper?.changed() } } catch {
         let why = (error as? Mismatch).map { "expected \($0.wanted), got \($0.got)" } ?? "\(type(of: error))"
         Faults.note("WrongType", why, on: view, key)
       }
     }
     let insert: @convention(block) (JSValue, JSValue, JSValue) -> Void = { parent, child, before in
       guard let target = parent.toObject() as? PView, let view = child.toObject() as? PView else { return Faults.note("NotAControl", "insert with something that is no control") }
+      if let keeper = target as? Keeper, let control = view as? Control { return keeper.keep(control, before: before.toObject() as? PView) }
       let container = (target as? Wrapper)?.content ?? target
-      #if os(macOS)
       if let box = view as? Box, !box.flex.transition.isEmpty, box.superview == nil, container.window != nil { box.flex.entering = true }
-      #endif
       if let anchor = before.toObject() as? PView {
         #if os(macOS)
         container.addSubview(view, positioned: .below, relativeTo: anchor)
@@ -108,11 +115,8 @@ final class Bridge {
       guard let view = node.toObject() as? PView else { return Faults.note("NotAControl", "remove something that is no control") }
       let parent = view.superview
       release(view)
-      #if os(macOS)
-      if let box = view as? Box, !box.flex.transition.isEmpty, box.window != nil, !box.isHiddenOrHasHiddenAncestor { box.leave() } else { view.removeFromSuperview() }
-      #else
-      view.removeFromSuperview()
-      #endif
+      if let control = view as? Control, let keeper = control.flex.keeper { return keeper.drop(control) }
+      if let box = view as? Box, !box.flex.transition.isEmpty, seen(box) { box.leave() } else { view.removeFromSuperview() }
       if let parent { mark(parent) }
     }
     let setTimer: @convention(block) (JSValue, Double) -> Int = { [unowned self] callback, ms in
@@ -172,19 +176,20 @@ final class Bridge {
     }
     let notifyAllowed: @convention(block) (JSValue) -> Void = { done in Notes.shared.allowed { done.call(withArguments: [$0]) } }
     let notify: @convention(block) (String, String, String) -> Void = { Notes.shared.show($0, $1, $2) }
-    #if os(macOS)
     let picturesSize: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.size { done.call(withArguments: [$0]) } }
     let picturesClear: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.clear { done.call(withArguments: []) } }
-    #else
-    let picturesSize: @convention(block) (JSValue) -> Void = { done in DispatchQueue.main.async { done.call(withArguments: [0]) } }
-    let picturesClear: @convention(block) (JSValue) -> Void = { done in DispatchQueue.main.async { done.call(withArguments: []) } }
-    #endif
     let shopProducts: @convention(block) ([String], JSValue) -> Void = { ids, done in Till.shared.products(ids) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) } }
     let shopBuy: @convention(block) (String, JSValue) -> Void = { id, done in Till.shared.buy(id) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) } }
     let shopBought: @convention(block) (JSValue) -> Void = { done in Till.shared.bought { done.call(withArguments: [$0]) } }
     let shopListen: @convention(block) (JSValue) -> Void = { heard in Till.shared.listen { heard.call(withArguments: [$0]) } }
     let shopReview: @convention(block) () -> Void = { Till.shared.review() }
     let onQuit: @convention(block) (JSValue) -> Void = { [unowned self] in quitting = $0 }
+    #if os(iOS)
+    let onRest: @convention(block) (JSValue) -> Void = { [unowned self] in resting = $0 }
+    expose("onRest", onRest)
+    let feel: @convention(block) (String) -> Void = { Feel.it($0) }
+    expose("feel", feel)
+    #endif
 
     expose("create", create); expose("set", set); expose("insert", insert); expose("remove", remove)
     expose("setTimer", setTimer); expose("clearTimer", clearTimer); expose("now", now); expose("log", log)
@@ -217,17 +222,29 @@ final class Bridge {
     RunLoop.main.add(timer, forMode: .common)
   }
 
+  #if os(iOS)
+  /// The app goes to the background: JS hands over what it still has to save, and all of it is written down
+  private var resting: JSValue?
+  func rest(_ done: @escaping () -> Void) {
+    resting?.call(withArguments: [])
+    DispatchQueue.main.async { Disk.shared.flush(); Databases.shared.flush(); done() }
+  }
+  #endif
+
   /// Returns whether this change affects layout.
   private func apply(_ view: Control, _ key: String, _ value: JSValue) throws -> Bool {
     let flex = view.flex
     if key.hasPrefix("on") {
       flex.handlers[key] = { value.call(withArguments: [$0]) }
+      #if os(iOS)
+      if key == "onRefresh" { (view as? Scroll)?.pullable() }
+      if key == "onWide" { (view as? Screen)?.tell() }
+      #endif
       return key == "onViewport" || key == "onResize"
     }
     if key == "menu" { flex.menu = value; return false }
-    #if os(macOS)
-    if key == "actions" { (view as? Chrome)?.actions = value; return false }
-    #endif
+    if key == "swipe" { flex.swipe = value; return false }
+    if let list = view as? Lists, list.take(key, value) { return false }
     let raw: Any = value.isBoolean ? value.toBool() : value.toObject() as Any
     switch key {
     case "gap": flex.gap = number(raw)
@@ -237,7 +254,7 @@ final class Bridge {
     case "width": flex.width = number(raw)
     case "height": flex.height = number(raw)
     case "aspect": flex.aspect = number(raw)
-    case "belowToolbar": flex.belowToolbar = try cast(raw)
+    case "belowToolbar": flex.belowToolbar = raw as? String == "top" ? true : try cast(raw); flex.aboveBars = raw as? Bool ?? false
     case "x": flex.x = number(raw)
     case "y": flex.y = number(raw)
     case "glide": flex.glide = number(raw); return false
@@ -256,7 +273,7 @@ final class Bridge {
       #if os(macOS)
       view.alphaValue = number(raw)
       #else
-      view.alpha = number(raw)
+      if let box = view as? Box { box.base = number(raw) } else { view.alpha = number(raw) }
       #endif
       return false
     default:
@@ -268,10 +285,17 @@ final class Bridge {
   }
 
   private func release(_ view: PView) {
-    if let flex = (view as? Control)?.flex { flex.handlers = [:]; flex.menu = nil }
-    #if os(macOS)
-    if let pane = view as? Pane { release(pane.content) }
+    if let flex = (view as? Control)?.flex { flex.handlers = [:]; flex.menu = nil; flex.swipe = nil }
+    inside(view).forEach(release)
+    #if os(iOS)
+    (view as? Cover)?.close()
     #endif
-    view.subviews.forEach(release)
+  }
+  private func seen(_ view: PView) -> Bool {
+    #if os(macOS)
+    view.window != nil && !view.isHiddenOrHasHiddenAncestor
+    #else
+    view.window != nil && !view.isHidden
+    #endif
   }
 }

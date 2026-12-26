@@ -23,6 +23,8 @@ const COLORS: Record<string, string> = {
 }
 const color = (c: string) => COLORS[c] ?? c
 const px = (n: unknown) => `${String(n)}px`
+/** Named text sizes, as the Mac has them */
+const SIZES: Record<string, number> = { small: 11, medium: 12, body: 13, large: 17, title: 22 }
 const FLEX: Record<string, string> = { start: "flex-start", end: "flex-end", between: "space-between" }
 
 const TAGS: Record<string, string> = { text: "span", button: "button", input: "input", password: "input", toggle: "input" }
@@ -59,7 +61,7 @@ const portable: HostOps = {
       case "background": s.background = color(value); break
       case "color": s.color = color(value); break
       case "opacity": s.opacity = value; break
-      case "size": s.fontSize = px(value); break
+      case "size": s.fontSize = px(typeof value === "number" ? value : SIZES[value]); break
       case "weight": s.fontWeight = { regular: "400", semibold: "600", bold: "700" }[value as string]!; break
       case "centered": s.textAlign = value ? "center" : ""; break
       case "strike": s.textDecoration = value ? "line-through" : ""; break
@@ -70,6 +72,7 @@ const portable: HostOps = {
       case "label": el.ariaLabel = value; break
       case "symbol": break
       case "placeholder": el.placeholder = value; break
+      case "expects": el.inputMode = { url: "url", search: "search", code: "numeric" }[value as string] ?? "text"; el.autocapitalize = "none"; el.spellcheck = false; if (value === "username") el.autocomplete = "username"; break
       case "value":
         if (el.type === "checkbox") el.checked = value
         else if (el.value !== value) el.value = value

@@ -3,4 +3,4 @@ export { changes, forker, load, type Loaded, memo, settled, state, watch } from 
 export { type Fault, fault, type Report } from "./faults"
 export { paged, type Page, type Paged } from "./paged"
 export { type Child, each, Host, type HostOps, mount, type View, when, within } from "./render"
-export { button, type Color, column, input, password, row, scroll, spacer, text, toggle } from "./ui"
+export { button, type Color, column, input, password, row, scroll, spacer, text, type TextSize, toggle } from "./ui"

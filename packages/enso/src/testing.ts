@@ -2,7 +2,9 @@
 // so the same scenario runs unchanged on both.
 
 import { Effect, Exit, Layer, Scope } from "effect"
+import { Kit } from "./kit"
 import { Mac } from "./mac"
+import { Phone } from "./phone"
 import { Host, type HostOps, mount, type View } from "./render"
 
 export interface Node {
@@ -52,6 +54,9 @@ export interface Driver {
   /** Clicks the close button of the frontmost small window */
   dismiss(): Promise<void>
   search(text: string): Promise<void>
+  /** iOS: swipes this row to the left and picks what it offers; pulls this scroller down at the top */
+  swipe(id: string, title: string): Promise<void>
+  refresh(id: string): Promise<void>
   back(): Promise<void>
   forward(): Promise<void>
   /** Triggers a command in the menu bar */
@@ -148,7 +153,7 @@ const readAll = (read: Reader) => {
     typeof v === "string" ? read(key, v)
     : Array.isArray(v) ? v.map((one) => clean(key, one))
     // A menu is computed only when it opens
-    : typeof v === "function" ? (key === "menu" || key === "open" ? (...a: any[]) => clean(key, v(...a)) : v)
+    : typeof v === "function" ? (key === "menu" || key === "swipe" || key === "open" ? (...a: any[]) => clean(key, v(...a)) : v)
     : v && Object.getPrototypeOf(v) === Object.prototype ? Object.fromEntries(Object.entries(v).map(([k, one]) => [k, clean(k, one)]))
     : v
   return clean
@@ -174,7 +179,7 @@ export const memory = (read?: Reader) => {
     },
     remove: (n: Mem) => { detach(n); kill(n) },
   }
-  return { ops, stats, layer: Layer.mergeAll(Layer.succeed(Host, ops), Layer.succeed(Mac, ops)) }
+  return { ops, stats, layer: Layer.mergeAll(Layer.succeed(Host, ops), Layer.succeed(Kit, ops), Layer.succeed(Mac, ops), Layer.succeed(Phone, ops)) }
 }
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
@@ -182,7 +187,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 /** Mounts one or more UIs in memory and returns a Driver to operate them. */
 export const memoryDriver = async <R>(
   views: ReadonlyArray<View<never, R>>,
-  services: Layer.Layer<Exclude<R, Host | Mac | Scope.Scope>>,
+  services: Layer.Layer<Exclude<R, Host | Kit | Mac | Phone | Scope.Scope>>,
   size = { width: 880, height: 700 },
   read?: Reader,
 ): Promise<Driver & { readonly stats: { created: number; sets: number; live: number } }> => {
@@ -201,13 +206,16 @@ export const memoryDriver = async <R>(
     }).pipe(Effect.provide(layer), Scope.provide(scope)),
   )
 
+  /** Of tabs only the chosen one is on screen, of pages only the last one */
   const shown = (n: Mem) => n.props.visible !== false
+    && !(n.type === "tab" && n.parent?.props.selected !== n.props.id) && !(n.parent?.type === "stack" && n.parent.children.at(-1) !== n)
   const all = (n: Mem): Mem[] => (shown(n) ? [n, ...n.children.flatMap(all)] : [])
   const every = () => roots.flatMap(all)
   const settle = async () => {
     await tick()
     for (const n of every()) {
       if (n.props.onResize && n.props.told !== size) { n.props.told = size; n.props.onResize(size) }
+      if (n.props.onWide && n.props.wide !== size.width >= 700) { n.props.wide = size.width >= 700; n.props.onWide(n.props.wide) }
       if (!n.props.onViewport) continue
       // The UI asks to scroll somewhere: like a real scroller, it stops at either end and always reports where it actually is
       const { offset } = n.props
@@ -224,8 +232,12 @@ export const memoryDriver = async <R>(
   }
   await settle()
 
-  const panes = () => every().filter((n) => n.type === "pane")
-  const sheet = () => panes().findLast((n) => n.props.kind === "sheet")
+  const panes = () => every().filter((n) => n.type === "pane" || n.type === "alert")
+  const sheet = () => panes().findLast((n) => !["window", "mini"].includes(n.props.kind))
+  /** What is in front: the topmost sheet, or everything */
+  const front = () => { const top = sheet(); return top ? all(top) : every() }
+  /** A button in the bar at the top of a page */
+  const entry = (id: string) => front().filter((n) => n.type === "page").flatMap((n) => [...(n.props.leading ?? []), ...(n.props.actions ?? [])]).find((a) => a.id === id)
   const find = (id: string) => {
     const node = every().find((n) => n.props.id === id)
     if (!node) throw new Error(`not on screen: ${id}`)
@@ -236,7 +248,7 @@ export const memoryDriver = async <R>(
     const node = find(id), top = sheet()
     if (top && !all(top).includes(node)) throw new Error(`${id} is behind a dialog`)
     // If a UI in front covers everything, what is behind is out of reach too; things drawn in another window are not affected
-    const layer = roots.findIndex((r) => all(r).includes(node)), floats = (n: Mem | undefined): boolean => !!n && (n.type === "pane" || floats(n.parent))
+    const layer = roots.findIndex((r) => all(r).includes(node)), floats = (n: Mem | undefined): boolean => !!n && (n.type === "pane" || n.type === "alert" || floats(n.parent))
     if (!floats(node) && roots.slice(layer + 1).some((r) => r.children.some((c) => shown(c) && c.props.solid))) throw new Error(`${id} is covered`)
     return node
   }
@@ -264,15 +276,21 @@ export const memoryDriver = async <R>(
   const describe = (n: Mem): Node => ({
     type: n.type, id: n.props.id || undefined, label: n.props.label,
     // What a password input holds stays out of the control tree
-    text: n.props.text ?? (n.type === "select" ? n.props.options.find((o: any) => o.value === n.props.value)?.title : undefined) ?? (n.type === "toggle" ? n.props.label : undefined) ?? (n.type === "input" ? n.props.value : undefined) ?? (n.type === "icon-button" || n.type === "slider" ? n.props.label : undefined),
+    text: n.props.text ?? (n.type === "page" ? n.props.title ?? "" : undefined) ?? (n.type === "select" ? n.props.options.find((o: any) => o.value === n.props.value)?.title : undefined) ?? (n.type === "toggle" ? n.props.label : undefined) ?? (n.type === "input" ? n.props.value : undefined) ?? (n.type === "icon-button" || n.type === "slider" ? n.props.label : undefined),
     value: n.type === "image" ? n.props.source : n.type === "scroll" ? n.props.reveal?.id : n.type === "select" ? undefined : n.type === "password" ? undefined : n.props.selected ?? n.props.lit ?? n.props.value,
     enabled: n.type.endsWith("button") || n.type === "select" ? n.props.enabled !== false : n.props.enabled === undefined ? undefined : n.props.enabled !== false,
     pressable: n.props.onPress || n.props.onDoublePress ? true : undefined,
     opacity: typeof n.props.opacity === "number" && n.props.opacity < 1 ? n.props.opacity : undefined,
-    children: n.children.filter((c) => shown(c) && c.type !== "pane").map(describe),
+    ...(n.type === "tab" && { id: undefined }),
+    children: [
+      ...n.children.filter((c) => shown(c) && c.type !== "pane" && c.type !== "alert").map(describe),
+      ...(n.type === "tabs" ? n.children.filter((c) => c.type === "tab").map((c): Node => ({ type: "tab-button", id: c.props.id, text: c.props.title, value: shown(c), children: [] })) : []),
+      ...(n.type === "page" ? [...(n.props.leading ?? []), ...(n.props.actions ?? [])].map((a: any): Node => ({ type: "toolbar-button", id: a.id, text: a.label, enabled: a.enabled !== false, children: [] })) : []),
+      ...(n.type === "alert" ? n.props.buttons.map((b: any): Node => ({ type: "button", id: b.id, text: b.title, children: [] })) : []),
+    ],
   })
   const menuOf = (id: string): any[] => {
-    const action = chrome().bare ? undefined : (chrome().actions ?? []).find((a: any) => a.id === id)
+    const action = (chrome().bare ? undefined : (chrome().actions ?? []).find((a: any) => a.id === id)) ?? entry(id)
     const items = action ? action.menu?.() : (id === "dock" ? chrome() : reach(id).props).menu?.open()
     if (!items?.length) throw new Error(`${id} has no menu`)
     return items
@@ -283,19 +301,28 @@ export const memoryDriver = async <R>(
     stats,
     tree: async () => {
       await settle()
-      const { title = "", subtitle = "", canGoBack = false, canGoForward = false } = chrome()
+      const { title = every().findLast((n) => n.type === "page" && !sheet()?.children.includes(n))?.props.title ?? "", subtitle = "", canGoBack = false, canGoForward = false } = chrome()
       return { type: "window", text: title, value: subtitle, enabled: [canGoBack, canGoForward], children: [
         ...roots.flatMap((r) => r.children.filter(shown).map(describe)),
         ...(chrome().bare || !chrome().onSearch ? [] : [{ type: "search-field", id: "search-text", text: chrome().query ?? "", children: [] }]),
         ...(chrome().bare ? [] : chrome().actions ?? []).map((a: any): Node => ({ type: "toolbar-button", id: a.id, text: a.label, children: [] })),
         ...panes().map((n): Node => {
-          return { ...describe(n), type: n.props.kind, text: n.props.title }
+          return { ...describe(n), type: n.props.kind ?? n.type, text: n.props.title, ...(n.props.detail && { value: n.props.detail }) }
         }),
       ] }
     },
     press: async (id) => {
       const action = chrome().bare ? undefined : (chrome().actions ?? []).find((a: any) => a.id === id)
       if (action) return fire(action.onPress, `${id} has to be opened with menu`)()
+      const button = sheet()?.props.buttons?.find((b: any) => b.id === id), top = entry(id), tab = front().find((n) => n.type === "tabs" && n.children.some((c) => c.type === "tab" && c.props.id === id))
+      if (button) return fire(button.onPress, "")()
+      if (top?.enabled === false) throw new Error(`${id} is disabled`)
+      if (top) return fire(top.onPress, `${id} has to be opened with menu`)()
+      if (tab && tab.props.selected !== id) return fire(tab.props.onSelect, "")(id)
+      if (tab) { // the tab one is on already: back to its first page
+        const pages = all(tab).find((n) => n.type === "stack")
+        return pages && pages.children.length > 1 ? fire(pages.props.onBack, "")(1) : settle()
+      }
       const { type, props } = reach(id)
       if (props.enabled === false) throw new Error(`${id} is disabled`)
       if (type === "toggle") return fire(props.onChange, "not a toggle")(!props.value)
@@ -363,9 +390,17 @@ export const memoryDriver = async <R>(
       const top = sheet()
       await (top ? fire(top.props.onClose, "cannot be closed")() : fire(chrome().onCommand, "no menu")("escape"))
     },
-    dismiss: () => fire(panes().at(-1)?.props.onClose, "no window to close")(),
+    dismiss: () => { const top = panes().at(-1); return fire(top?.props.stays ? undefined : top?.props.onClose, "no window to close")() },
+    swipe: async (id, title) => {
+      const items = above(reach(id), "swipe")?.props.swipe.open() ?? []
+      await fire(items.find((i: any) => i.title === title)?.onSelect, `a swipe offers only ${titles(items).join(", ")}`)()
+    },
+    refresh: (id) => fire(find(id).props.onRefresh, `${id} cannot be pulled down`)(),
     search: (text) => fire(chrome().onSearch, "no search field")(text),
-    back: () => fire(chrome().canGoBack ? chrome().onBack : undefined, "back is disabled")(),
+    back: () => {
+      const pages = front().findLast((n) => n.type === "stack" && n.children.length > 1)
+      return pages ? fire(pages.props.onBack, "")(pages.children.length - 1) : fire(chrome().canGoBack ? chrome().onBack : undefined, "back is disabled")()
+    },
     forward: () => fire(chrome().canGoForward ? chrome().onForward : undefined, "forward is disabled")(),
     command: async (name) => {
       const { menus, onCommand } = chrome()

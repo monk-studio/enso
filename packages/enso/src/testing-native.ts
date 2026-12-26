@@ -1,7 +1,11 @@
-// Driver for the real app: starts the test build and talks to it in JSON, one message per line (see native/Driver.swift).
+// Drivers for the real app: start the test build and talk to it in JSON, one message per line (see native/Driver.swift and native/PhoneDriver.swift).
 
-import { spawn } from "node:child_process"
+import { execFile, spawn } from "node:child_process"
 import { once } from "node:events"
+import { createServer, type Socket } from "node:net"
+import { join } from "node:path"
+import type { Readable, Writable } from "node:stream"
+import { promisify } from "node:util"
 import { type Driver, flatten, type Node } from "./testing"
 
 export interface NativeDriver extends Driver {
@@ -22,16 +26,14 @@ export interface NativeDriver extends Driver {
   readonly logs: string[]
 }
 
-export const nativeDriver = async (app: string, env: Record<string, string> = {}, args: ReadonlyArray<string> = []): Promise<NativeDriver> => {
-  const child = spawn(app, args, { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, ...env } })
-  const exited = new Promise<void>((done) => child.once("exit", () => done()))
-  child.stdin.on("error", () => {}) // it quit in the middle of a command: whoever waits for the answer hears about it below
-  await once(child, "spawn")
+/** Talks to an app that is already running. ended: it is gone for good; leave: lets it go */
+const talk = (from: Readable, to: Writable, ended: Promise<unknown>, leave: () => void, shoot?: (path: string) => Promise<unknown>): NativeDriver => {
+  to.on("error", () => {}) // it quit in the middle of a command: whoever waits for the answer hears about it below
   const waiting = new Map<number, { resolve: (v: any) => void; reject: (e: Error) => void }>()
   const logs: string[] = []
   void (async () => {
     let rest = ""
-    for await (const chunk of child.stdout.setEncoding("utf8")) {
+    for await (const chunk of from.setEncoding("utf8")) {
       const lines = (rest + chunk).split("\n")
       rest = lines.pop()!
       for (const line of lines) {
@@ -43,14 +45,13 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
         else call?.resolve(value)
       }
     }
-    for (const call of waiting.values()) call.reject(new Error(`App exited. Log: ${logs.join("\n")}`))
-  })()
+  })().catch(() => {}).finally(() => { for (const call of waiting.values()) call.reject(new Error(`App exited. Log: ${logs.join("\n")}`)) })
 
   let seq = 0
   const send = <A = void>(name: string, args: object = {}) =>
     new Promise<A>((resolve, reject) => {
       waiting.set(++seq, { resolve, reject })
-      child.stdin.write(`${JSON.stringify({ seq, do: name, ...args })}\n`)
+      to.write(`${JSON.stringify({ seq, do: name, ...args })}\n`)
     })
   return {
     logs,
@@ -74,7 +75,7 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
     point: (x, y) => send("point", { x, y }),
     keys: (id, text) => send("keys", { id, text }),
     ask: (name) => send("ask", { name }),
-    quit: async () => { await send("quit").catch(() => {}); await exited },
+    quit: async () => { await send("quit").catch(() => {}); await ended },
     grab: (id) => send("grab", { id }),
     pull: (to, within) => send("pull", { to, within }),
     drop: () => send("drop"),
@@ -86,8 +87,47 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
     forward: () => send("forward"),
     command: (name) => send("command", { name }),
     resize: (width, height) => send("resize", { width, height }),
-    shot: (path, pane) => send("shot", { path, pane }),
+    shot: async (path, pane) => { await (shoot?.(path) ?? send("shot", { path, pane })) },
     scrollBench: (id, frames, step) => send("scroll-bench", { id, frames, step }),
-    close: async () => { child.stdin.end(); await exited },
+    swipe: (id, title) => send("swipe", { id, title }),
+    refresh: (id) => send("refresh", { id }),
+    close: async () => { leave(); await ended },
   }
+}
+
+export const nativeDriver = async (app: string, env: Record<string, string> = {}, args: ReadonlyArray<string> = []): Promise<NativeDriver> => {
+  // After a crash macOS asks whether to reopen the windows, and nothing runs until someone answers. Not here
+  const child = spawn(app, [...args, "-ApplePersistenceIgnoreState", "YES"], { stdio: ["pipe", "pipe", "ignore"], env: { ...process.env, ...env } })
+  const exited = new Promise<void>((done) => child.once("exit", () => done()))
+  await once(child, "spawn")
+  return talk(child.stdout, child.stdin, exited, () => child.stdin.end())
+}
+
+const call = promisify(execFile)
+/** The same on an iOS simulator, which has to be running. app is the .app folder; it is installed again each time, so it is always the one just built */
+export const phoneDriver = async (app: string, simulator: string, env: Record<string, string> = {}, args: ReadonlyArray<string> = []): Promise<NativeDriver> => {
+  const id = (await call("plutil", ["-extract", "CFBundleIdentifier", "raw", join(app, "Info.plist")])).stdout.trim()
+  await call("xcrun", ["simctl", "install", simulator, app])
+  const server = createServer()
+  await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
+  const { port } = server.address() as { port: number }
+  const late = new AbortController()
+  const arrived = once(server, "connection", { signal: AbortSignal.any([late.signal, AbortSignal.timeout(60_000)]) })
+  arrived.catch(() => {})
+  const inside = Object.fromEntries(Object.entries({ ...env, DRIVER_PORT: String(port) }).map(([key, value]) => [`SIMCTL_CHILD_${key}`, value]))
+  const { stdout } = await call("xcrun", ["simctl", "launch", "--terminate-running-process", simulator, id, ...args], { env: { ...process.env, ...inside } })
+  // What runs in a simulator is a process of this Mac: one that dies while starting is told at once, instead of waited for
+  const pid = Number(stdout.trim().split(" ").pop()), pulse = setInterval(() => {
+    try { process.kill(pid, 0) } catch { late.abort(new Error("The app stopped while it was starting; Console has its crash report")) }
+  }, 500)
+  try {
+    const [line] = await arrived as [Socket]
+    return talk(line, line, new Promise((done) => line.once("close", done)), () => line.end(), (path) => call("xcrun", ["simctl", "io", simulator, "screenshot", path]))
+  } catch (cause) { throw late.signal.aborted ? late.signal.reason : cause } finally { clearInterval(pulse); server.close() }
+}
+
+/** What the app's own tests start: the Mac app, or the one in a simulator if SIMULATOR says which. xcode/test-mac.sh and xcode/test-ios.sh set both */
+export const appDriver = (app: string, env: Record<string, string> = {}, args: ReadonlyArray<string> = []): Promise<NativeDriver> => {
+  const simulator = process.env.SIMULATOR
+  return simulator ? phoneDriver(app, simulator, env, args) : nativeDriver(app, env, args)
 }

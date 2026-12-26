@@ -17,6 +17,8 @@ struct EnsoApp {
   var controls: [String: () -> Control] = [:]
   /// Functions the app adds itself for JS
   var extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }
+  /// For tests on the real app: name → reads what is really the case right now
+  var facts: [String: () -> Any] = [:]
 
   /// UIKit makes the delegates itself, so they look here
   fileprivate static var running: EnsoApp!
@@ -70,6 +72,7 @@ extension EnsoApp {
       window.orderFrontRegardless()
       if !MacDelegate.quiet { NSApp.activate() }
       driver = Driver(window, [bridge.root])
+      driver!.facts = EnsoApp.running.facts
       driver!.start()
       #else
       window.setFrameAutosaveName("main")
@@ -134,24 +137,47 @@ extension EnsoApp {
 
   fileprivate final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
-    private let bridge = Bridge()
+    /// Belongs to the app rather than to the scene: iOS takes a scene away when it needs the memory, and what plays in the background has to go on
+    private static let bridge = Bridge()
+    private static var started = false
+    private var bridge: Bridge { SceneDelegate.bridge }
+    #if DRIVER
+    private static var driver: Driver?
+    #endif
 
     func scene(_ scene: UIScene, willConnectTo session: UISceneSession, options: UIScene.ConnectionOptions) {
-      let window = UIWindow(windowScene: scene as! UIWindowScene), controller = UIViewController()
-      let view = controller.view!, root = bridge.root
-      view.backgroundColor = .systemBackground
-      root.translatesAutoresizingMaskIntoConstraints = false
-      view.addSubview(root)
-      NSLayoutConstraint.activate([
-        root.topAnchor.constraint(equalTo: view.safeAreaLayoutGuide.topAnchor),
-        root.leadingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.leadingAnchor),
-        root.trailingAnchor.constraint(equalTo: view.safeAreaLayoutGuide.trailingAnchor),
-        root.bottomAnchor.constraint(equalTo: view.keyboardLayoutGuide.topAnchor),
-      ])
-      window.rootViewController = controller
+      let window = UIWindow(windowScene: scene as! UIWindowScene)
+      window.rootViewController = Home(bridge.root)
       window.makeKeyAndVisible()
+      window.tintColor = accentColor
       self.window = window
+      if SceneDelegate.started { return }
+      SceneDelegate.started = true
+      Keyboard.start()
       EnsoApp.running.start(bridge)
+      #if DRIVER
+      SceneDelegate.driver = Driver(window, EnsoApp.running.facts)
+      SceneDelegate.driver!.start()
+      #endif
+    }
+    /// From here on the app can be ended at any moment, without a word
+    func sceneDidEnterBackground(_ scene: UIScene) {
+      let app = UIApplication.shared
+      var task = UIBackgroundTaskIdentifier.invalid
+      let done = { app.endBackgroundTask(task) }
+      task = app.beginBackgroundTask(expirationHandler: done)
+      bridge.rest(done)
+    }
+  }
+  private final class Home: UIViewController {
+    private let root: Root
+    init(_ root: Root) { self.root = root; super.init(nibName: nil, bundle: nil) }
+    required init?(coder: NSCoder) { fatalError() }
+    override func loadView() {
+      root.removeFromSuperview()
+      root.safe = true
+      root.backgroundColor = .systemBackground
+      view = root
     }
   }
   #endif

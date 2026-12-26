@@ -10,7 +10,8 @@
     "check": "tsc && tsc -p tsconfig.native.json",
     "lint": "oxlint",
     "test": "vitest run",
-    "test:mac": "sh node_modules/@monk-studio/enso/xcode/test-mac.sh"
+    "test:mac": "sh node_modules/@monk-studio/enso/xcode/test-mac.sh",
+    "test:ios": "sh node_modules/@monk-studio/enso/xcode/test-ios.sh"
   },
   "dependencies": {
     "@monk-studio/enso": "__ENSO__",

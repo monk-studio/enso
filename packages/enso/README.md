@@ -25,15 +25,19 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | Import from | What you get |
 | --- | --- |
 | `@monk-studio/enso` | Signals, components, lists, paging, and the controls every platform has |
-| `…/mac` | Controls only macOS has: long lists, menus, panels, sliders and more; `custom` plugs in an app's own |
+| `…/kit` | Controls macOS and iOS share: long lists, menus, sliders, sheets, images and more; `custom` plugs in an app's own |
+| `…/mac` | `…/kit`, and what only macOS has: the toolbar, windows, the menu bar |
+| `…/phone` | `…/kit`, and what only iOS has: tabs, pages, the bar above the tabs, alerts |
 | `…/system` | Interfaces to the system: network, storage, keychain, database, files, notifications, in-app purchases |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
 | `…/faults` | What a report of an unexpected error looks like |
 | `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
 | `native/*.swift` | The native side: startup, bridge, layout, controls. Compiled together with the app's own Swift |
-| `xcode/*.sh` | What an app's Xcode project runs: bundling the TypeScript, and testing the real Mac app |
+| `xcode/*.sh` | What an app's Xcode project runs: bundling the TypeScript, and testing the real Mac and iPhone apps |
 
-The web has only the basic controls so far. What is in `…/mac` does not exist on the web or iOS yet.
+The web has only the basic controls so far. What is in `…/kit`, `…/mac` and `…/phone` does not exist there yet.
+
+The native side needs macOS 14 or iOS 26. Text on iOS does not follow the system's text size yet. Give a size a name (`size: "small"`) rather than a number and each platform uses its own.
 
 Between the framework and a platform there are only four operations: create, set a property, insert, remove (`HostOps` in `src/render.ts`).
 
@@ -46,6 +50,8 @@ EnsoApp(size: CGSize(width: 480, height: 560)).run()
 ```
 
 `controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with a sidebar, starts a `Bridge` itself, as Finer Mac does.
+
+When a Mac app quits, every Scope is closed first. An iOS app in the background can be ended without a word, and then no Scope is: save whatever has to survive in `Shell.resting`, which runs each time the app leaves the screen. The simulated computer in `…/testing-system` leaves the screen with `shell.rest()`.
 
 Finer Mac has an Xcode project like that, but is older and still uses npm:
 
@@ -88,7 +94,7 @@ Not covered yet: an app that hangs without crashing, and a rejected promise nobo
 
 If only one app needs it, keep it in that app: write a Swift class that implements `Control`, register it as `bridge.controls["name"]`, and get it in TypeScript with `custom("name")`.
 
-If every app could use it, add it here: write the class and a `case` for it in `native/Mac.swift`, then declare its properties in `src/mac.ts`. `Control` asks for three things:
+If every app could use it, add it here: write the class and a `case` for it in `native/Mac.swift` and `native/Phone.swift`, then declare its properties in `src/kit.ts`; or in `src/mac.ts` or `src/phone.ts`, if only one of the two will ever have it. `Control` asks for three things:
 
 - `flex`: layout information, managed by the framework;
 - `set(key, value)`: receives one property; return `false` for one it does not know;
@@ -104,4 +110,8 @@ pnpm check && pnpm test
 pnpm test:mac
 ```
 
-The second one builds a real Mac app and runs the same scenario on it (`example/tasks.test.ts`). `example/build.sh ios` builds for iOS, and `pnpm dev` serves the web version (the task list is at `/tasks.html`).
+```bash
+pnpm test:ios
+```
+
+The last two build the real app and run the same scenarios on it: `example/tasks.test.ts` everywhere, `example/phone.test.ts` for tabs, pages and sheets. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).

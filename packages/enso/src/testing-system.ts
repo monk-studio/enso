@@ -79,10 +79,15 @@ export class FakeNetwork {
 export class FakeShell {
   copied: string | undefined
   readonly opened: string[] = []
+  readonly felt: string[] = []
   headers: (url: string) => Readonly<Record<string, string>> = () => ({})
+  private readonly resting = new Set<() => void>()
+  /** The app leaves the screen, as on iOS */
+  rest(): void { for (const one of [...this.resting]) one() }
   readonly layer = Layer.succeed(Shell, {
     about: { device: "Test Mac", version: "1.0", build: "7", system: "macOS 99.0" },
     copy: (text) => { this.copied = text }, open: (url) => { this.opened.push(url) }, dress: (headers) => { this.headers = headers },
+    resting: (react) => { this.resting.add(react); return () => { this.resting.delete(react) } }, feel: (what) => { this.felt.push(what) },
   })
 }
 

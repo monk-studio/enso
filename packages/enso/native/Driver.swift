@@ -87,7 +87,10 @@ final class Driver {
         break
       }
       let view = try reachable(c)
-      if let toggle = view as? Toggle { toggle.performClick(nil) } else if let button = view as? NSButton {
+      if let toggle = view as? Toggle {
+        guard toggle.isEnabled else { throw Fail("\(c["id"]!) is disabled") }
+        toggle.performClick(nil)
+      } else if let button = view as? NSButton {
         guard button.isEnabled else { throw Fail("\(c["id"]!) is disabled") }
         button.performClick(nil)
       } else if let box = view as? Box, box.act != nil {
@@ -355,7 +358,7 @@ final class Driver {
       if let lit = label.lit { node["value"] = lit }
       if label.natural(r.width).height > r.height + 1 { node["cut"] = true }
     case let select as Select: node["text"] = select.titleOfSelectedItem ?? ""; node["label"] = select.accessibilityLabel() ?? ""; node["enabled"] = select.isEnabled
-    case let toggle as Toggle: node["value"] = toggle.state == .on; node["text"] = toggle.accessibilityLabel() ?? ""
+    case let toggle as Toggle: node["value"] = toggle.state == .on; node["text"] = toggle.accessibilityLabel() ?? ""; if !toggle.isEnabled { node["enabled"] = false }
     case let scroll as Scroll: node["value"] = scroll.revealed
     case let button as NSButton:
       node["text"] = button.title.isEmpty || button is IconButton ? button.accessibilityLabel() ?? "" : button.title

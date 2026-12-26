@@ -1,5 +1,5 @@
 #!/bin/sh
-# Builds the task list as a native app. Usage: example/build.sh mac | mac-test | ios
+# Builds the task list as a native app. Usage: example/build.sh mac | mac-test | ios | ios-test
 # mac-test takes orders from tasks.test.ts (see native/Driver.swift).
 set -e
 cd "$(dirname "$0")"
@@ -12,14 +12,15 @@ flags="-swift-version 5 -O -wmo -num-threads 8"
 case $target in
   mac)      sdk=macosx; triple=arm64-apple-macos14.0 ;;
   mac-test) sdk=macosx; triple=arm64-apple-macos14.0; flags="$flags -D DRIVER" ;;
-  ios)      sdk=iphonesimulator; triple=arm64-apple-ios17.0-simulator ;;
-  *) echo "Usage: $0 mac | mac-test | ios"; exit 1 ;;
+  ios)      sdk=iphonesimulator; triple=arm64-apple-ios26.0-simulator ;;
+  ios-test) sdk=iphonesimulator; triple=arm64-apple-ios26.0-simulator; flags="$flags -D DRIVER" ;;
+  *) echo "Usage: $0 mac | mac-test | ios | ios-test"; exit 1 ;;
 esac
 
 app=build/$target/Enso.app
 rm -rf "$app"
 case $target in
-  ios) bin=$app; res=$app; plist=$app/Info.plist; mkdir -p "$app" ;;
+  ios*) bin=$app; res=$app; plist=$app/Info.plist; mkdir -p "$app" ;;
   *)   bin=$app/Contents/MacOS; res=$app/Contents/Resources; plist=$app/Contents/Info.plist; mkdir -p "$bin" "$res" ;;
 esac
 cp build/js/app.js "$res/"
@@ -35,6 +36,8 @@ cat > "$plist" <<P
 <key>CFBundleDevelopmentRegion</key><string>en</string>
 <key>NSHighResolutionCapable</key><true/>
 <key>UILaunchScreen</key><dict/>
+<key>UIDeviceFamily</key><array><integer>1</integer><integer>2</integer></array>
+<key>UISupportedInterfaceOrientations~ipad</key><array><string>UIInterfaceOrientationPortrait</string><string>UIInterfaceOrientationPortraitUpsideDown</string><string>UIInterfaceOrientationLandscapeLeft</string><string>UIInterfaceOrientationLandscapeRight</string></array>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 </dict></plist>
 P

@@ -1,4 +1,4 @@
-// Every difference between AppKit and UIKit is kept in this file; the rest of the code is shared.
+// What the rest of the native code calls the same on both platforms, text, and AppKit's basic controls. UIKit's are in Phone.swift.
 
 #if os(macOS)
 import AppKit
@@ -18,25 +18,59 @@ let platformName = "iOS"
 let defaultFontSize: CGFloat = 17
 #endif
 
-#if os(macOS)
-/// The app can switch to its own accent color, and open windows change right away
-var accentColor = NSColor.controlAccentColor {
+/// The app can switch to its own accent color, and what is on screen changes right away
+var accentColor: PColor = {
+  #if os(macOS)
+  .controlAccentColor
+  #else
+  .systemBlue
+  #endif
+}() {
   didSet {
     accents += 1
-    func tint(_ view: NSView) {
+    func tint(_ view: PView) {
       if let control = view as? Control {
         for (key, value) in control.flex.tints { _ = control.set(key, value) }
+        #if os(macOS)
         (control as? Slider)?.trackFillColor = accentColor
+        #endif
       }
-      view.subviews.forEach(tint)
+      inside(view).forEach(tint)
     }
+    #if os(macOS)
     for window in NSApp.windows { window.contentView.map(tint) }
+    #else
+    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for window in scene.windows { window.tintColor = accentColor; tint(window) } }
+    #endif
   }
 }
 /// How many times the accent color has changed
 private(set) var accents = 0
-let namedAccents: [String: NSColor] = ["red": .systemRed, "orange": .systemOrange, "yellow": .systemYellow, "green": .systemGreen, "blue": .systemBlue, "purple": .systemPurple, "pink": .systemPink]
-#endif
+let namedAccents: [String: PColor] = ["red": .systemRed, "orange": .systemOrange, "yellow": .systemYellow, "green": .systemGreen, "blue": .systemBlue, "purple": .systemPurple, "pink": .systemPink]
+
+/// A control that keeps its children itself, because the system shows them somewhere else or not all of them at once
+protocol Keeper: Control {
+  var kept: [Control] { get set }
+  /// The list of children, or something about one of them, changed
+  func changed()
+}
+extension Keeper {
+  func keep(_ child: Control, before: PView?) {
+    kept.removeAll { $0 === child }
+    kept.insert(child, at: kept.firstIndex { $0 === before } ?? kept.count)
+    child.flex.keeper = self
+    changed()
+  }
+  func drop(_ child: Control) {
+    kept.removeAll { $0 === child }
+    child.flex.keeper = nil
+    changed()
+  }
+}
+/// Its children live in this Box, which may be on screen somewhere else entirely
+protocol Wrapper: Control { var content: Box { get } }
+/// What a view holds, wherever that is drawn
+func inside(_ view: PView) -> [PView] { (view as? Keeper)?.kept ?? (view as? Wrapper)?.content.subviews ?? view.subviews }
 
 func platformColor(_ name: String) -> PColor {
   if name.hasPrefix("#"), let v = UInt32(name.dropFirst(), radix: 16) {
@@ -57,7 +91,7 @@ func platformColor(_ name: String) -> PColor {
   switch name {
   case "clear": return .clear
   case "secondary": return .secondaryLabel
-  case "accent": return .tintColor
+  case "accent": return accentColor
   case "danger": return .systemRed
   case "card": return .secondarySystemBackground
   case "separator": return .separator
@@ -95,6 +129,8 @@ final class Flex {
   var placed: CGSize?
   /// Content is laid out from below the toolbar
   var belowToolbar = false
+  /// On iOS: and ends above the bars and the keyboard at the bottom
+  var aboveBars = false
   /// Properties that use the accent color; set again when it changes
   var tints: [String: String] = [:]
   /// Drawn in another window, so it takes up no room here
@@ -108,7 +144,13 @@ final class Flex {
   var align: String, justify = "start"
   /// JS callbacks. Cleared when the node is removed, or JS and the view would keep each other alive.
   var handlers: [String: (Any) -> Void] = [:]
-  var menu: JSValue?
+  var menu: JSValue? { didSet { menuChanged() } }
+  /// What a swipe to the left offers, on iOS
+  var swipe: JSValue? { didSet { menuChanged() } }
+  /// iOS has to be told in advance that there is a menu
+  var menuChanged: () -> Void = {}
+  /// The control that keeps it, if it is not simply a view inside its parent
+  weak var keeper: Keeper?
   /// The input has the cursor as soon as it appears
   var focus = false
   init(align: String = "stretch") { self.align = align }
@@ -126,7 +168,7 @@ final class Label: PView, Control {
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
     case "text": content = value as? String ?? "\(value)"
-    case "size": size = number(value)
+    case "size": size = points(value)
     case "weight": weight = ["semibold": .semibold, "bold": .bold][value as? String ?? ""] ?? .regular
     case "color": color = value as? String ?? "label"
     case "strike": strike = value as? Bool ?? false
@@ -140,6 +182,10 @@ final class Label: PView, Control {
       lit = next
     default: return false
     }
+    draw()
+    return true
+  }
+  private func draw() {
     var attributes: [NSAttributedString.Key: Any] = [
       .font: mono ? PFont.monospacedSystemFont(ofSize: size, weight: weight) : PFont.monospacedDigitSystemFont(ofSize: size, weight: weight), .foregroundColor: platformColor(color),
     ]
@@ -153,7 +199,6 @@ final class Label: PView, Control {
     let styled = NSMutableAttributedString(string: content, attributes: attributes)
     if let lit, lit < styled.length { styled.addAttribute(.foregroundColor, value: platformColor(color).withAlphaComponent(0.4), range: NSRange(location: lit, length: styled.length - lit)) }
     show(styled)
-    return true
   }
   /// The next drawing fades over from the old look
   private func fade() {
@@ -181,11 +226,19 @@ final class Label: PView, Control {
   override func layout() { super.layout(); field.frame = bounds }
   #else
   private let field = UILabel()
-  init() { super.init(frame: .zero); field.numberOfLines = 0; addSubview(field) }
+  init() {
+    super.init(frame: .zero)
+    isUserInteractionEnabled = false // text does not block touches
+    field.numberOfLines = 0
+    addSubview(field)
+  }
   private func show(_ s: NSAttributedString) { field.attributedText = s }
   private func limit(_ n: Int) { field.numberOfLines = n }
   private func pick(_ on: Bool) {}
-  func natural(_ maxWidth: CGFloat) -> CGSize { field.sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude)) }
+  func natural(_ maxWidth: CGFloat) -> CGSize {
+    let size = field.sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
+    return CGSize(width: min(size.width, maxWidth), height: size.height)
+  }
   override func layoutSubviews() { super.layoutSubviews(); field.frame = bounds }
   #endif
   required init?(coder: NSCoder) { fatalError() }
@@ -234,6 +287,7 @@ final class Toggle: NSSwitch, Control {
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
     case "value": state = value as? Bool == true ? .on : .off
+    case "enabled": isEnabled = value as? Bool ?? true
     case "label": setAccessibilityLabel(value as? String)
     default: return false
     }
@@ -263,7 +317,7 @@ extension Field {
       isBordered = false
       drawsBackground = false
       focusRingType = .none
-    case "size": font = .systemFont(ofSize: number(value))
+    case "size": font = .systemFont(ofSize: points(value))
     default: return false
     }
     return true
@@ -423,104 +477,6 @@ final class Scroll: NSScrollView, Control, Wrapper {
       contentView.animator().setBoundsOrigin(to)
     }
   }
-  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
-  required init?(coder: NSCoder) { fatalError() }
-}
-#else
-// MARK: UIKit controls
-
-final class Button: UIButton, Control {
-  let flex = Flex()
-  init() {
-    super.init(frame: .zero)
-    configuration = .gray()
-    addAction(UIAction { [unowned self] _ in flex.handlers["onPress"]?(NSNull()) }, for: .primaryActionTriggered)
-  }
-  func set(_ key: String, _ value: Any) -> Bool {
-    switch key {
-    case "text": configuration?.title = value as? String
-    case "symbol": configuration?.image = (value as? String).flatMap { UIImage(systemName: $0) }; configuration?.imagePadding = 5
-    case "enabled": isEnabled = value as? Bool ?? true
-    case "kind":
-      let title = configuration?.title
-      if value as? String == "primary" { configuration = .filled() }
-      if value as? String == "plain" {
-        configuration = .plain()
-        configuration?.contentInsets = .init(top: 6, leading: 4, bottom: 6, trailing: 4)
-      }
-      configuration?.title = title
-    default: return false
-    }
-    return true
-  }
-  func natural(_ maxWidth: CGFloat) -> CGSize { intrinsicContentSize }
-  required init?(coder: NSCoder) { fatalError() }
-}
-
-final class Toggle: UISwitch, Control {
-  let flex = Flex()
-  init() {
-    super.init(frame: .zero)
-    addAction(UIAction { [unowned self] _ in flex.handlers["onChange"]?(isOn) }, for: .valueChanged)
-  }
-  func set(_ key: String, _ value: Any) -> Bool {
-    switch key {
-    case "value": if let on = value as? Bool, on != isOn { setOn(on, animated: window != nil) }
-    case "label": accessibilityLabel = value as? String
-    default: return false
-    }
-    return true
-  }
-  func natural(_ maxWidth: CGFloat) -> CGSize { intrinsicContentSize }
-  required init?(coder: NSCoder) { fatalError() }
-}
-
-final class Secret: Input {
-  override init() { super.init(); isSecureTextEntry = true; textContentType = .password }
-  required init?(coder: NSCoder) { fatalError() }
-}
-class Input: UITextField, UITextFieldDelegate, Control {
-  let flex = Flex()
-  init() {
-    super.init(frame: .zero)
-    borderStyle = .roundedRect
-    returnKeyType = .done
-    delegate = self
-    addAction(UIAction { [unowned self] _ in flex.handlers["onInput"]?(text ?? "") }, for: .editingChanged)
-  }
-  func set(_ key: String, _ value: Any) -> Bool {
-    switch key {
-    case "value": if let s = value as? String, s != text { text = s }
-    case "placeholder": placeholder = value as? String
-    default: return false
-    }
-    return true
-  }
-  func textFieldShouldReturn(_ field: UITextField) -> Bool {
-    flex.handlers["onSubmit"]?(NSNull())
-    return false
-  }
-  func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 120, height: 38) }
-  required init?(coder: NSCoder) { fatalError() }
-}
-
-class Surface: UIView {
-  var fill: String? { didSet { backgroundColor = fill.map(platformColor) } }
-  var radius: CGFloat = 0 { didSet { layer.cornerRadius = radius; layer.cornerCurve = .continuous } }
-}
-
-final class Scroll: UIScrollView, Control, Wrapper {
-  let content = Box(.column)
-  var flex: Flex { content.flex }
-  init() {
-    super.init(frame: .zero)
-    alwaysBounceVertical = true
-    keyboardDismissMode = .interactive
-    addSubview(content)
-  }
-  func report() -> Bool { false }
-  func fit(_ size: CGSize) { content.frame = CGRect(origin: .zero, size: size); contentSize = size }
-  func set(_ key: String, _ value: Any) -> Bool { content.set(key, value) }
   func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
   required init?(coder: NSCoder) { fatalError() }
 }

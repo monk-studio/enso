@@ -27,8 +27,10 @@ export interface BoxProps extends Common {
   readonly background?: Value<Color>
   readonly radius?: number
 }
+/** Points, or a name: what reads well on a Mac is too small on a phone, so each platform has its own size for these. Without one it is "body" */
+export type TextSize = number | "small" | "medium" | "body" | "large" | "title"
 export interface TextProps extends Common {
-  readonly size?: number
+  readonly size?: TextSize
   readonly weight?: "regular" | "semibold" | "bold"
   readonly color?: Value<Color>
   readonly strike?: Value<boolean>
@@ -53,9 +55,12 @@ export interface InputProps extends Common {
   readonly onSubmit?: Handler<void>
   /** Has the cursor as soon as it appears */
   readonly focus?: boolean
+  /** What goes in it. iOS brings the keyboard to match and leaves out capitals and corrections */
+  readonly expects?: "url" | "username" | "search" | "code"
 }
 export interface ToggleProps extends Common {
   readonly value: Value<boolean>
+  readonly enabled?: Value<boolean>
   readonly onChange: Handler<boolean>
   /** Name for screen readers */
   readonly label: Value<string>

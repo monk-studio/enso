@@ -5,7 +5,9 @@ import "./native-env"
 import { Effect, Fiber, Layer, type Scope } from "effect"
 import { run } from "./core"
 import { fault, sendFaultsTo } from "./faults"
+import { Kit } from "./kit"
 import { Mac } from "./mac"
+import { Phone } from "./phone"
 import { Host, type HostOps } from "./render"
 import { Database, DatabaseFailure, Files, Http, HttpFailure, Network, Notifier, Pictures, type Purchase, Secrets, Shell, Shop, ShopFailure, Storage } from "./system"
 
@@ -58,6 +60,9 @@ interface Bridge {
   report(fault: string): void
   /** The app is about to quit; call done when everything is wrapped up */
   onQuit(react: (done: () => void) => void): void
+  /** iOS only: the app went to the background */
+  onRest?(react: () => void): void
+  feel?(what: string): void
 }
 export const bridge = (globalThis as unknown as { __native: Bridge }).__native
 
@@ -78,8 +83,10 @@ export const nativeOps: HostOps = {
   remove: (node) => bridge.remove(node),
 }
 export const NativeHost = Layer.succeed(Host, nativeOps)
-/** macOS: the cross-platform controls plus the Mac-only ones */
-export const MacHost = Layer.mergeAll(NativeHost, Layer.succeed(Mac, nativeOps))
+/** What macOS and iOS both have */
+const KitHost = Layer.merge(NativeHost, Layer.succeed(Kit, nativeOps))
+export const MacHost = Layer.merge(KitHost, Layer.succeed(Mac, nativeOps))
+export const PhoneHost = Layer.merge(KitHost, Layer.succeed(Phone, nativeOps))
 const wait = <A>(start: (done: (value: A) => void) => void) => Effect.callback<A>((resume) => start((value) => resume(Effect.succeed(value))))
 /** Network, storage, keychain, database, files, and a few small things the system does */
 export const NativeSystem = Layer.mergeAll(
@@ -109,7 +116,14 @@ export const NativeSystem = Layer.mergeAll(
     size: (path) => wait((done) => bridge.fileSize(path, done)),
     url: (path) => bridge.fileUrl(path),
   }),
-  Layer.sync(Shell, () => ({ about: bridge.about(), copy: (text: string) => bridge.copy(text), open: (url: string) => bridge.openUrl(url), dress: (headers: (url: string) => object) => bridge.dress(headers) })),
+  Layer.sync(Shell, () => {
+    const resting = new Set<() => void>()
+    bridge.onRest?.(() => { for (const one of [...resting]) one() })
+    return {
+      about: bridge.about(), copy: (text: string) => bridge.copy(text), open: (url: string) => bridge.openUrl(url), dress: (headers: (url: string) => object) => bridge.dress(headers),
+      resting: (react: () => void) => { resting.add(react); return () => { resting.delete(react) } }, feel: (what: string) => bridge.feel?.(what),
+    }
+  }),
   Layer.succeed(Notifier, { allowed: wait<boolean>((done) => bridge.notifyAllowed(done)), show: ({ title, subtitle, image = "" }) => bridge.notify(title, subtitle, image) }),
   Layer.succeed(Pictures, { size: wait<number>((done) => bridge.picturesSize(done)), clear: wait<void>((done) => bridge.picturesClear(done)) }),
   Layer.sync(Shop, () => {

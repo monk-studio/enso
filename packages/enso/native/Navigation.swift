@@ -1,0 +1,469 @@
+// Tabs, pages and what covers them, matching src/phone.ts. JS holds lists; the system's view controllers follow them,
+// and tell JS when the user went back or closed something by hand.
+#if os(iOS)
+import JavaScriptCore
+import UIKit
+
+/// Fills the whole screen, under the status bar and all: what is in it keeps clear of those by itself
+protocol Edged: Control {}
+
+/// The system's view controller around a piece of UI
+class Holder: UIViewController {
+  let root = Root()
+  init(_ content: Control? = nil, safe: Bool = false) {
+    super.init(nibName: nil, bundle: nil)
+    root.safe = safe
+    if let content { root.addSubview(content) }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override func loadView() { root.backgroundColor = .systemBackground; view = root }
+  /// What scrolls under the bars: those shrink and blur along with it
+  override func viewDidLayoutSubviews() {
+    super.viewDidLayoutSubviews()
+    let scroll = children.isEmpty ? Holder.scroller(in: root) : nil
+    if contentScrollView(for: .top) !== scroll { setContentScrollView(scroll) }
+  }
+  override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? { children.last?.contentScrollView(for: edge) ?? super.contentScrollView(for: edge) }
+  private static func scroller(in view: UIView) -> Scroll? {
+    if view.isHidden { return nil }
+    if let scroll = view as? Scroll, !scroll.sideways { return scroll }
+    for child in view.subviews { if let found = scroller(in: child) { return found } }
+    return nil
+  }
+}
+private extension UIView {
+  var nearest: UIViewController? { sequence(first: next, next: { $0?.next }).lazy.compactMap { $0 as? UIViewController }.first { _ in true } }
+  /// Puts a view controller of the system's into this view
+  func hold(_ controller: UIViewController) {
+    guard window != nil, let parent = nearest, controller.parent !== parent else { return }
+    controller.willMove(toParent: nil)
+    controller.removeFromParent()
+    parent.addChild(controller)
+    controller.view.frame = bounds
+    controller.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    addSubview(controller.view)
+    controller.didMove(toParent: parent)
+  }
+}
+
+// MARK: The whole screen
+
+final class Screen: UIView, Edged, Wrapper {
+  let content = Box(.overlay)
+  var flex: Flex { content.flex }
+  private var scheme = UIUserInterfaceStyle.unspecified, told: Bool?
+  init() {
+    super.init(frame: .zero)
+    addSubview(content)
+    registerForTraitChanges([UITraitHorizontalSizeClass.self]) { (view: Screen, _) in view.tell() }
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "accent": let name = value as? String ?? ""; accentColor = namedAccents[name] ?? (name.hasPrefix("#") ? platformColor(name) : .systemBlue)
+    case "scheme": scheme = ["light": .light, "dark": .dark][value as? String ?? ""] ?? .unspecified; window?.overrideUserInterfaceStyle = scheme
+    case "awake": UIApplication.shared.isIdleTimerDisabled = value as? Bool ?? false
+    default: return content.set(key, value)
+    }
+    return true
+  }
+  override func didMoveToWindow() {
+    super.didMoveToWindow()
+    window?.overrideUserInterfaceStyle = scheme
+    window?.tintColor = accentColor
+    tell()
+  }
+  /// Whether there is room for more than an iPhone shows
+  func tell() {
+    guard let window, let handler = flex.handlers["onWide"] else { return }
+    let wide = window.traitCollection.horizontalSizeClass == .regular
+    if wide != told { told = wide; handler(wide) }
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+}
+
+// MARK: Tabs
+
+/// One tab. It takes no part in the layout around it: the system decides when and where it shows
+final class Tab: UIView, Wrapper {
+  let content = Box(.overlay)
+  var flex: Flex { content.flex }
+  private(set) var title = "", symbol = "", group = ""
+  private(set) lazy var holder = Holder(self)
+  private(set) lazy var item = UITab(title: title, image: UIImage(systemName: symbol), identifier: flex.id ?? "", viewControllerProvider: group.isEmpty ? { [unowned self] _ in holder } : nil)
+  init() { super.init(frame: .zero); addSubview(content) }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "title": title = value as? String ?? ""; if flex.keeper != nil { item.title = title }
+    case "symbol": symbol = value as? String ?? ""; if flex.keeper != nil { item.image = UIImage(systemName: symbol) }
+    case "group": group = value as? String ?? ""
+    default: return content.set(key, value)
+    }
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+  /// The pages in it, if that is what it holds
+  var stack: Stack? { content.subviews.lazy.compactMap { $0 as? Stack }.first }
+}
+
+/// The tabs under one heading of the sidebar. UIKit shows only the controller of what is at the top level, so this one shows whichever of its tabs is picked
+final class Heading: UIViewController {
+  private(set) lazy var item = UITabGroup(title: title ?? "", image: nil, identifier: "heading \(title ?? "")", children: []) { [unowned self] _ in self }
+  init(_ title: String) { super.init(nibName: nil, bundle: nil); self.title = title }
+  required init?(coder: NSCoder) { fatalError() }
+  func show(_ tab: Tab) {
+    let old = children.first, next = tab.holder
+    if old === next { return }
+    old?.willMove(toParent: nil); old?.view.removeFromSuperview(); old?.removeFromParent()
+    addChild(next)
+    next.view.frame = view.bounds
+    next.view.autoresizingMask = [.flexibleWidth, .flexibleHeight]
+    view.addSubview(next.view)
+    next.didMove(toParent: self)
+  }
+  override func contentScrollView(for edge: NSDirectionalRectEdge) -> UIScrollView? { children.first?.contentScrollView(for: edge) }
+}
+
+final class Accessory: UIView, Wrapper {
+  let content = Box(.overlay), root = Root()
+  var flex: Flex { content.flex }
+  private(set) lazy var item = UITabAccessory(contentView: root)
+  init() { super.init(frame: .zero); addSubview(content); root.addSubview(self) }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool { content.set(key, value) }
+  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+}
+
+final class Tabs: UIView, Edged, Keeper, UITabBarControllerDelegate {
+  let flex = Flex(), bar = UITabBarController()
+  var kept: [Control] = []
+  private var selected = "", shape = "", headings: [String: Heading] = [:]
+  init() {
+    super.init(frame: .zero)
+    flex.grow = 1 // they take all the room there is, such as in a tall pane
+    bar.delegate = self
+    bar.mode = .tabSidebar
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    if key != "selected" { return false }
+    selected = value as? String ?? ""
+    changed()
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { .zero }
+  func changed() { setNeedsLayout() }
+  override func didMoveToWindow() { super.didMoveToWindow(); hold(bar); changed() }
+  override func layoutSubviews() { super.layoutSubviews(); catchUp() }
+
+  var tabs: [Tab] { kept.compactMap { $0 as? Tab } }
+  var current: Tab? { tabs.first { $0.flex.id == selected } }
+  var accessory: Accessory? { kept.lazy.compactMap { $0 as? Accessory }.first { $0.flex.visible } }
+
+  private func catchUp() {
+    guard window != nil else { return }
+    let next = tabs.map { "\($0.group)/\($0.flex.id ?? "")" }.joined(separator: " ")
+    if next != shape {
+      shape = next
+      let old = headings
+      headings = [:]
+      var items: [UITab] = []
+      for tab in tabs {
+        if tab.group.isEmpty { items.append(tab.item); continue }
+        if headings[tab.group] != nil { continue }
+        let heading = old[tab.group] ?? Heading(tab.group)
+        headings[tab.group] = heading
+        heading.item.children = tabs.filter { $0.group == tab.group }.map(\.item)
+        items.append(heading.item)
+      }
+      bar.setTabs(items, animated: false)
+    }
+    if let current { headings[current.group]?.show(current) }
+    if let current, bar.selectedTab !== current.item { bar.selectedTab = current.item }
+    if bar.bottomAccessory !== accessory?.item {
+      bar.setBottomAccessory(accessory?.item, animated: UIView.areAnimationsEnabled)
+      bar.tabBarMinimizeBehavior = accessory == nil ? .never : .onScrollDown
+    }
+  }
+  func tabBarController(_ controller: UITabBarController, shouldSelectTab tab: UITab) -> Bool {
+    // Tapping the tab one is on already leads back: to its first page, and there to the top
+    if tab === current?.item { if let stack = current?.stack, !stack.toFirst() { stack.toTop() }; return false }
+    return true
+  }
+  func tabBarController(_ controller: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?) {
+    guard let picked = tabs.first(where: { $0.item === tab }), picked !== current else { return }
+    pick(picked)
+  }
+  /// JS decides what is on screen: if it changes nothing, the old one comes back
+  func pick(_ tab: Tab) { flex.handlers["onSelect"]?(tab.flex.id ?? ""); changed() }
+}
+
+// MARK: Pages
+
+final class Stack: UIView, Edged, Keeper, UINavigationControllerDelegate {
+  let flex = Flex(), nav = UINavigationController()
+  var kept: [Control] = []
+  init() { super.init(frame: .zero); flex.grow = 1; nav.delegate = self }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool { false }
+  func natural(_ maxWidth: CGFloat) -> CGSize { .zero }
+  func changed() { setNeedsLayout() }
+  override func didMoveToWindow() { super.didMoveToWindow(); hold(nav); changed() }
+  override func layoutSubviews() { super.layoutSubviews(); catchUp() }
+  var pages: [Page] { kept.compactMap { $0 as? Page } }
+
+  private var asked = false
+  private func catchUp() {
+    guard window != nil else { return }
+    // One change at a time: what comes in while a page is still moving waits until it has arrived
+    if let moving = nav.transitionCoordinator {
+      if !asked { asked = true; moving.animate(alongsideTransition: nil) { [weak self] _ in self?.asked = false; self?.changed() } }
+      return
+    }
+    let have = nav.viewControllers, want = pages.map(\.holder), same = zip(have, want).prefix { $0 === $1 }.count
+    if same == have.count, same == want.count { return }
+    let animated = !have.isEmpty && UIView.areAnimationsEnabled
+    if same == have.count, want.count == same + 1 { nav.pushViewController(want[same], animated: animated) }
+    else if same == want.count, same > 0 { nav.popToViewController(want[same - 1], animated: animated) }
+    else { nav.setViewControllers(want, animated: animated && want.last !== have.last) }
+  }
+  /// The user went back by hand. A swipe that was called off does not get here
+  func navigationController(_ nav: UINavigationController, didShow controller: UIViewController, animated: Bool) {
+    let left = nav.viewControllers.count
+    if left < kept.count, zip(nav.viewControllers, pages).allSatisfy({ $0 === $1.holder }) { flex.handlers["onBack"]?(left) }
+    changed()
+  }
+  /// Goes back to the first page; false if that is where it is
+  func toFirst() -> Bool {
+    if nav.viewControllers.count < 2 { return false }
+    nav.popToRootViewController(animated: UIView.areAnimationsEnabled)
+    return true
+  }
+  func toTop() {
+    guard let scroll = nav.topViewController?.contentScrollView(for: .top) else { return }
+    scroll.setContentOffset(CGPoint(x: 0, y: -scroll.adjustedContentInset.top), animated: UIView.areAnimationsEnabled)
+  }
+}
+
+final class Page: UIView, Wrapper, Lists {
+  let content = Box(.overlay)
+  var flex: Flex { content.flex }
+  private(set) lazy var holder = Holder(self)
+  private var item: UINavigationItem { holder.navigationItem }
+  private(set) var title = ""
+  init() {
+    super.init(frame: .zero)
+    addSubview(content)
+    item.backButtonDisplayMode = .minimal
+    item.largeTitleDisplayMode = .never
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "title": title = value as? String ?? ""; item.title = title
+    case "subtitle": item.subtitle = value as? String
+    default: return content.set(key, value)
+    }
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+
+  /// A button in the bar at the top
+  struct Entry { let id: String, label: String, look: String, off: Bool, js: JSValue }
+  private(set) var actions: [Entry] = [], leading: [Entry] = []
+  func take(_ key: String, _ value: JSValue) -> Bool {
+    guard key == "actions" || key == "leading" else { return false }
+    let next = (0..<Int(value.objectForKeyedSubscript("length")?.toInt32() ?? 0)).map { i -> Entry in
+      let js = value.atIndex(i)!, get = { (key: String) in js.objectForKeyedSubscript(key).flatMap { $0.isUndefined ? nil : $0.toString() } ?? "" }
+      return Entry(id: get("id"), label: get("label"), look: ["symbol", "picture", "control"].map(get).joined(separator: "\n") + (get("main") == "true" ? "\nmain" : "\n") + (js.hasProperty("menu") ? "\nmenu" : ""), off: get("enabled") == "false", js: js)
+    }
+    defer { for (button, entry) in zip(key == "actions" ? (item.rightBarButtonItems ?? []).reversed() : item.leftBarButtonItems ?? [], next) { button.isEnabled = !entry.off } }
+    let before = key == "actions" ? actions : leading, same = before.map { $0.id + $0.label + $0.look } == next.map { $0.id + $0.label + $0.look }
+    if key == "actions" { actions = next } else { leading = next }
+    if same { return true } // only the functions are new, and those are looked up when they are needed
+    if key == "actions" { item.rightBarButtonItems = next.reversed().map(button) } else { item.leftBarButtonItems = next.map(button) }
+    return true
+  }
+  func entry(_ id: String) -> Entry? { (actions + leading).first { $0.id == id } }
+  private func button(_ entry: Entry) -> UIBarButtonItem {
+    let part = entry.look.components(separatedBy: "\n"), id = entry.id, button: UIBarButtonItem
+    if let make = Bridge.controls[part[2]] {
+      let view = make()
+      _ = view.set("label", entry.label)
+      let size = view.natural(200)
+      NSLayoutConstraint.activate([view.widthAnchor.constraint(equalToConstant: size.width), view.heightAnchor.constraint(equalToConstant: size.height)])
+      button = UIBarButtonItem(customView: view)
+    } else if part.count > 4 {
+      button = UIBarButtonItem(image: UIImage(systemName: part[0]), menu: lateMenu { [weak self] in self?.entry(id)?.js.invokeMethod("menu", withArguments: []) })
+    } else {
+      button = UIBarButtonItem(image: UIImage(systemName: part[0]), primaryAction: UIAction(image: UIImage(systemName: part[0])) { [weak self] _ in self?.entry(id)?.js.invokeMethod("onPress", withArguments: []) })
+    }
+    if part[3] == "main" { button.style = .prominent }
+    if !part[1].isEmpty {
+      let side = 28.0
+      ImageStore.shared.load(part[1], Int(side * 3), "bar \(part[1])") { [weak button] image in
+        guard let image else { return }
+        button?.image = UIGraphicsImageRenderer(size: CGSize(width: side, height: side)).image { _ in
+          UIBezierPath(ovalIn: CGRect(x: 0, y: 0, width: side, height: side)).addClip()
+          UIImage(cgImage: image).draw(in: CGRect(x: 0, y: 0, width: side, height: side))
+        }.withRenderingMode(.alwaysOriginal)
+      }
+    }
+    button.accessibilityLabel = entry.label
+    button.accessibilityIdentifier = id
+    return button
+  }
+}
+
+// MARK: What covers the screen
+
+/// UIKit shows and closes one thing at a time, so this catches up with what JS wants step by step
+protocol Cover: Control { var controller: UIViewController { get } }
+extension Cover {
+  func close() { Covers.wanted.removeAll { $0 === self }; Covers.soon() }
+}
+enum Covers {
+  fileprivate(set) static var wanted: [Cover] = []
+  private(set) static var shown: [Cover] = []
+  private static var busy = false
+  static var settled: Bool { !busy && wanted.count == shown.count && zip(wanted, shown).allSatisfy { $0 === $1 } }
+  static func open(_ cover: Cover) { if !wanted.contains(where: { $0 === cover }) { wanted.append(cover); soon() } }
+  static func soon() { DispatchQueue.main.async(execute: catchUp) }
+  private static func catchUp() {
+    if busy { return }
+    let same = zip(wanted, shown).prefix { $0 === $1 }.count, animated = UIView.areAnimationsEnabled
+    let done = { busy = false; catchUp() }
+    if shown.count > same {
+      let under = shown[same].controller.presentingViewController
+      shown.removeLast(shown.count - same)
+      guard let under else { return catchUp() }
+      busy = true
+      under.dismiss(animated: animated, completion: done)
+    } else if wanted.count > same {
+      let next = wanted[same]
+      guard let from = shown.last?.controller ?? next.window?.rootViewController else { return }
+      busy = true
+      shown.append(next)
+      from.present(next.controller, animated: animated, completion: done)
+    }
+  }
+  /// The user closed it, and with it whatever it had opened
+  static func gone(_ cover: Cover) {
+    if let i = shown.firstIndex(where: { $0 === cover }) { shown.removeLast(shown.count - i) }
+  }
+}
+
+final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelegate {
+  let content = Box(.column)
+  var flex: Flex { content.flex }
+  private(set) var kind = "sheet", title = "", bare = false, stays = false
+  /// The content is drawn there; this view itself stays where JS put it and shows nothing
+  private final class Inside: UIView, Wrapper {
+    unowned let pane: Pane
+    var content: Box { pane.content }
+    var flex: Flex { pane.content.flex }
+    init(_ pane: Pane) { self.pane = pane; super.init(frame: .zero); addSubview(pane.content) }
+    required init?(coder: NSCoder) { fatalError() }
+    func set(_ key: String, _ value: Any) -> Bool { false }
+    func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+  }
+  private lazy var holder = Holder(Inside(self), safe: kind == "sheet")
+  private(set) lazy var controller: UIViewController = {
+    let controller: UIViewController
+    if bare { controller = holder } else {
+      controller = UINavigationController(rootViewController: holder)
+      if !stays { holder.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [unowned self] _ in asked() }) }
+    }
+    holder.title = title
+    controller.modalPresentationStyle = kind == "cover" ? .overFullScreen : .formSheet
+    controller.isModalInPresentation = stays
+    controller.presentationController?.delegate = self
+    if let sheet = controller.sheetPresentationController {
+      sheet.prefersGrabberVisible = bare
+      if kind == "sheet" {
+        sheet.detents = [.custom { [unowned self] _ in height }]
+        holder.root.fit = { [unowned self, unowned sheet] in
+          let next = wantedHeight()
+          if abs(next - height) < 0.5 { return }
+          height = next
+          controller.preferredContentSize = CGSize(width: flex.width ?? 400, height: next)
+          DispatchQueue.main.async { sheet.animateChanges { sheet.invalidateDetents() } }
+        }
+        height = wantedHeight()
+        controller.preferredContentSize = CGSize(width: flex.width ?? 400, height: height)
+      }
+    }
+    return controller
+  }()
+  /// As tall as the content, plus the title above it
+  private var height: CGFloat = 0
+  private func wantedHeight() -> CGFloat {
+    let width = holder.viewIfLoaded?.window == nil ? min(flex.width ?? 400, window?.bounds.width ?? 400) : holder.root.bounds.width
+    let content = flex.height ?? ceil(content.natural(width).height)
+    return content + (bare ? 0 : holder.viewIfLoaded?.window == nil ? 60 : holder.root.safeAreaInsets.top)
+  }
+
+  init() { super.init(frame: .zero); flex.detached = true; isHidden = true }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "kind": kind = value as? String ?? "sheet"
+    case "title": title = value as? String ?? ""; if window != nil { holder.title = title }
+    case "bare": bare = value as? Bool ?? false
+    case "stays": stays = value as? Bool ?? false; if window != nil { controller.isModalInPresentation = stays }
+    default: return content.set(key, value)
+    }
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { .zero }
+  override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { Covers.open(self) } }
+  /// JS decides whether it closes
+  func asked() { flex.handlers["onClose"]?(NSNull()) }
+  func presentationControllerDidDismiss(_ presentation: UIPresentationController) {
+    Covers.gone(self)
+    asked()
+    Covers.soon() // if JS keeps it all the same, it comes back
+  }
+}
+
+/// The system's own question
+final class Alert: UIView, Cover, Lists {
+  let flex = Flex()
+  private(set) var title = "", detail = "", buttons: [(id: String, title: String, kind: String, js: JSValue)] = []
+  private(set) lazy var controller: UIViewController = {
+    let alert = UIAlertController(title: title, message: detail.isEmpty ? nil : detail, preferredStyle: .alert)
+    for (i, button) in buttons.enumerated() {
+      alert.addAction(UIAlertAction(title: button.title, style: ["cancel": .cancel, "destructive": .destructive][button.kind] ?? .default) { [weak self] _ in self?.picked(i) })
+    }
+    return alert
+  }()
+  init() { super.init(frame: .zero); flex.detached = true; isHidden = true }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "title": title = value as? String ?? ""
+    case "detail": detail = value as? String ?? ""
+    default: return false
+    }
+    return true
+  }
+  func take(_ key: String, _ value: JSValue) -> Bool {
+    if key != "buttons" { return false }
+    buttons = (0..<Int(value.objectForKeyedSubscript("length")?.toInt32() ?? 0)).map { i in
+      let js = value.atIndex(i)!, get = { (key: String) in js.objectForKeyedSubscript(key).flatMap { $0.isUndefined ? nil : $0.toString() } ?? "" }
+      return (get("id"), get("title"), get("kind"), js)
+    }
+    return true
+  }
+  private func picked(_ i: Int) {
+    Covers.gone(self)
+    buttons[i].js.invokeMethod("onPress", withArguments: [])
+    Covers.soon()
+  }
+  /// What a tap on this button does; tests cannot tap the system's own window
+  func press(_ i: Int) { controller.dismiss(animated: false) { self.picked(i) } }
+  func natural(_ maxWidth: CGFloat) -> CGSize { .zero }
+  override func didMoveToWindow() { super.didMoveToWindow(); if window != nil { Covers.open(self) } }
+}
+#endif

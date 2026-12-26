@@ -1,12 +1,12 @@
-// Every test runs on both: `pnpm test` in memory, within milliseconds; `pnpm test:mac` on the real Mac app
+// Every test runs on both: `pnpm test` in memory, within milliseconds; `pnpm test:mac` and `pnpm test:ios` on the real app
 import { Layer } from "effect"
 import { expect, test } from "vitest"
 import { type Driver, findNode, lint, memoryDriver, until } from "@monk-studio/enso/testing"
-import { nativeDriver } from "@monk-studio/enso/testing-native"
+import { appDriver } from "@monk-studio/enso/testing-native"
 import { App } from "../app/app"
 
 const app = process.env.APP
-const start = (): Promise<Driver> => (app ? nativeDriver(app) : memoryDriver([App], Layer.empty))
+const start = (): Promise<Driver> => (app ? appDriver(app) : memoryDriver([App], Layer.empty))
 
 test("the button counts", async () => {
   const ui = await start()

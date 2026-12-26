@@ -1,7 +1,8 @@
-import { bridge, launch, NativeHost } from "@monk-studio/enso/native"
+import { bridge, launch, NativeHost, PhoneHost } from "@monk-studio/enso/native"
 import { Effect, Layer } from "effect"
 import { mount } from "@monk-studio/enso"
 import { App, Storage } from "./app"
+import { phoneDemo } from "./phone"
 
 const NativeStorage = Layer.succeed(Storage, {
   platform: bridge.platform,
@@ -9,4 +10,5 @@ const NativeStorage = Layer.succeed(Storage, {
   save: (data) => Effect.sync(() => bridge.save("tasks", data)),
 })
 
-launch(mount(App, bridge.root), Layer.merge(NativeHost, NativeStorage))
+if (bridge.env("DEMO") === "phone") launch(mount(phoneDemo(), bridge.root), PhoneHost)
+else launch(mount(App, bridge.root), Layer.merge(NativeHost, NativeStorage))

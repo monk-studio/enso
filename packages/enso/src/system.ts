@@ -87,6 +87,10 @@ export class Shell extends Context.Service<Shell, {
   readonly open: (url: string) => void
   /** The system fetches images and audio by itself; this tells it which request headers to send for a URL */
   readonly dress: (headers: (url: string) => Readonly<Record<string, string>>) => void
+  /** Calls back when the app leaves the screen on iOS, where it may then be ended without a word: save what is not saved yet. Never on a Mac. Returns how to stop */
+  readonly resting: (react: () => void) => () => void
+  /** A small tap in the hand, on devices that can: choosing something, pressing something, something done */
+  readonly feel: (what: "choice" | "press" | "done") => void
 }>()("enso/Shell") {}
 
 // ---- Notifications ----

@@ -11,7 +11,7 @@ pnpm install
 | `pnpm dev` | The web version |
 | `open "__NAME__.xcodeproj"` | The Mac and iPhone app. Choose which next to the Run button; every build bundles the TypeScript too |
 | `pnpm check && pnpm lint && pnpm test` | Types, lint, and the app operated in memory |
-| `pnpm test:mac` | The same tests on the real Mac app |
+| `pnpm test:mac`, `pnpm test:ios` | The same tests on the real app: on this Mac, and in a simulator made for it (`IPAD=1` for an iPad) |
 | `pnpm update @monk-studio/enso` | The latest Enso, its Swift included |
 
 ## What is where

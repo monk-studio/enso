@@ -10,9 +10,15 @@ import UIKit
 #endif
 
 func number(_ value: Any) -> CGFloat { CGFloat((value as? NSNumber)?.doubleValue ?? 0) }
-
-/// A platform control whose children live in the Box inside it; the two share one Flex.
-protocol Wrapper: Control { var content: Box { get } }
+/// A font size: a number, or a name that means what reads well on this platform
+func points(_ value: Any) -> CGFloat {
+  guard let name = value as? String else { return number(value) }
+  #if os(macOS)
+  return ["small": 11, "medium": 12, "large": 17, "title": 22][name] ?? defaultFontSize
+  #else
+  return ["small": 13, "medium": 15, "large": 20, "title": 28][name] ?? defaultFontSize
+  #endif
+}
 
 final class Box: Surface, Control {
   enum Kind { case column, row, overlay, free }
@@ -22,6 +28,9 @@ final class Box: Surface, Control {
     self.kind = kind
     flex = Flex(align: kind == .row ? "center" : "stretch")
     super.init(frame: .zero)
+    #if os(iOS)
+    flex.menuChanged = { [unowned self] in offers() }
+    #endif
   }
   required init?(coder: NSCoder) { fatalError() }
 
@@ -29,26 +38,50 @@ final class Box: Surface, Control {
     switch key {
     case "background": fill = value as? String
     case "radius": radius = number(value)
+    case "solid": solid = value as? Bool ?? false
+    case "transition": flex.transition = value as? String ?? ""
+    case "gradient": gradient = (value as? [[String: Any]] ?? []).compactMap { stop in (stop["color"] as? String).map { (Double(number(stop["at"] ?? 0)), $0) } }
     #if os(macOS)
     case "label": setAccessibilityLabel(value as? String)
     case "selected": setAccessibilitySelected(value as? Bool ?? false); flex.selectable = true
-    case "solid": solid = value as? Bool ?? false
     case "enabled": gated = true; off = value as? Bool == false; alphaValue = off ? 0.5 : 1; setAccessibilityEnabled(!off)
-    case "transition": flex.transition = value as? String ?? ""
-    case "gradient": gradient = (value as? [[String: Any]] ?? []).compactMap { stop in (stop["color"] as? String).map { (Double(number(stop["at"] ?? 0)), $0) } }
+    case "grip": break
+    #else
+    case "label": accessibilityLabel = value as? String
+    case "selected": chosen = value as? Bool ?? false; flex.selectable = true
+    case "enabled": gated = true; off = value as? Bool == false; dim()
+    case "grip": grip = value as? Bool ?? false
     #endif
     default: return false
     }
     return true
   }
 
-  private var solid = false
-  #if os(macOS)
+  private(set) var solid = false
   /// Clicking does nothing right now
   private(set) var off = false
   /// Sometimes clickable, sometimes not
   private(set) var gated = false
+  #if os(iOS)
+  /// The chosen one among several
+  private(set) var chosen = false
+  /// Rows are picked up here to move them
+  private(set) var grip = false
+  /// A finger is on it
+  var pressed = false { didSet { if pressed != oldValue { dim(animated: !pressed) } } }
+  /// How opaque it is when nothing is going on
+  var base: CGFloat = 1 { didSet { dim() } }
+  private(set) var swipe: Swipe?
+  private var held: Held?
+  /// JS gave it a menu or a swipe, or took it away
+  private func offers() {
+    if held == nil, flex.menu != nil { held = Held(self) }
+    held?.update()
+    if swipe == nil, flex.swipe != nil { swipe = Swipe(self) }
+  }
   #endif
+  /// What activating it does: by one click, or by two. Screen readers and the keyboard make no difference between them, and neither does a finger
+  var act: ((Any) -> Void)? { off ? nil : flex.handlers["onPress"] ?? flex.handlers["onDoublePress"] }
   private var items: [Control] { subviews.compactMap { ($0 as? Control).flatMap { $0.flex.visible && !$0.flex.detached && !$0.flex.leaving ? $0 : nil } } }
   private func gaps(_ n: Int) -> CGFloat { flex.gap * CGFloat(max(0, n - 1)) }
 
@@ -90,14 +123,14 @@ final class Box: Surface, Control {
     }
     let items = items, p = flex.padding, isColumn = kind == .column
     #if os(macOS)
-    let bar = flex.belowToolbar && isColumn ? safeAreaInsets.top : 0
+    let bar = flex.belowToolbar && isColumn ? safeAreaInsets.top : 0, foot: CGFloat = 0
     #else
-    let bar: CGFloat = 0
+    let bar = flex.belowToolbar ? safeAreaInsets.top : 0, foot = flex.aboveBars ? max(safeAreaInsets.bottom, Keyboard.over(self)) : 0
     #endif
-    let width = max(0, bounds.width - p * 2), height = max(0, bounds.height - p * 2 - bar)
+    let width = max(0, bounds.width - p * 2), height = max(0, bounds.height - p * 2 - bar - foot)
     switch kind {
     case .overlay:
-      for item in items { fitInto(item, CGRect(x: p, y: p, width: width, height: height)) }
+      for item in items { fitInto(item, CGRect(x: p, y: p + bar, width: width, height: height)) }
       return
     case .free:
       for item in items { fitInto(item, CGRect(x: item.flex.x, y: item.flex.y, width: item.flex.width ?? width, height: item.flex.height ?? 0)) }
@@ -135,6 +168,41 @@ final class Box: Surface, Control {
     }
   }
 
+  /// It sits in a cell that can be dragged: the cell's callback, and the scroller it is in
+  var draggable: (drag: (Any) -> Void, scroll: Scroll)? {
+    let up = Array(sequence(first: self as PView, next: \.superview))
+    guard let drag = up.lazy.compactMap({ ($0 as? Box)?.flex.handlers["onDrag"] }).first,
+          let scroll = up.lazy.compactMap({ $0 as? Scroll }).first else { return nil }
+    return (drag, scroll)
+  }
+
+  // ---- Appearing and disappearing ----
+  /// Position and content are final at once and only the picture moves, so clicks and tests need not wait
+  fileprivate func enter() {
+    flex.entering = false
+    #if os(macOS)
+    wantsLayer = true
+    #endif
+    guard let layer = paper else { return }
+    if flex.transition == "trailing" && !still { layer.add(slide("transform.translation.x", from: bounds.width, to: nil), forKey: nil) }
+    layer.add(fade(from: 0, to: nil), forKey: nil)
+  }
+  /// Leaving: JS has long let go of it; it plays out here and is then removed
+  func leave() {
+    flex.leaving = true
+    guard let layer = paper else { return removeFromSuperview() }
+    let sliding = flex.transition == "trailing" && !still
+    if sliding { layer.add(slide("transform.translation.x", from: nil, to: bounds.width), forKey: nil) }
+    layer.add(fade(from: nil, to: 0), forKey: nil)
+    DispatchQueue.main.asyncAfter(deadline: .now() + (sliding ? slideTime : fadeTime)) { self.removeFromSuperview() }
+  }
+  private func fade(from: CGFloat?, to: CGFloat?) -> CAAnimation {
+    let fade = CABasicAnimation(keyPath: "opacity")
+    fade.duration = fadeTime
+    fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
+    return aim(fade, from, to)
+  }
+
   #if os(macOS)
   // A container that is only for layout does not block clicks; what is below stays clickable
   override func hitTest(_ point: NSPoint) -> NSView? {
@@ -149,46 +217,12 @@ final class Box: Surface, Control {
     if act == nil && !off { super.mouseDown(with: event) }
   }
   override func mouseUp(with event: NSEvent) { if draggable == nil { press(event) } }
-  /// What activating it does: by one click, or by two. Screen readers and the keyboard make no difference between them
-  var act: ((Any) -> Void)? { off ? nil : flex.handlers["onPress"] ?? flex.handlers["onDoublePress"] }
   private func press(_ event: NSEvent) {
     guard !off, bounds.contains(convert(event.locationInWindow, from: nil)) else { return }
     if event.clickCount == 2, let twice = flex.handlers["onDoublePress"] { return twice(NSNull()) }
     flex.handlers["onPress"]?(NSNull())
   }
 
-  // ---- Appearing and disappearing ----
-  /// Position and content are final at once and only the picture moves, so clicks and tests need not wait
-  fileprivate func enter() {
-    flex.entering = false
-    wantsLayer = true
-    guard let layer else { return }
-    if flex.transition == "trailing" && !still { layer.add(slide("transform.translation.x", from: bounds.width, to: nil), forKey: nil) }
-    layer.add(fade(from: 0, to: nil), forKey: nil)
-  }
-  /// Leaving: JS has long let go of it; it plays out here and is then removed
-  func leave() {
-    flex.leaving = true
-    guard let layer else { return removeFromSuperview() }
-    let sliding = flex.transition == "trailing" && !still
-    if sliding { layer.add(slide("transform.translation.x", from: nil, to: bounds.width), forKey: nil) }
-    layer.add(fade(from: nil, to: 0), forKey: nil)
-    DispatchQueue.main.asyncAfter(deadline: .now() + (sliding ? slideTime : fadeTime)) { self.removeFromSuperview() }
-  }
-  private func fade(from: CGFloat?, to: CGFloat?) -> CAAnimation {
-    let fade = CABasicAnimation(keyPath: "opacity")
-    fade.duration = fadeTime
-    fade.timingFunction = CAMediaTimingFunction(name: .easeInEaseOut)
-    return aim(fade, from, to)
-  }
-
-  /// It sits in a cell that can be dragged: the cell's callback, and the scroller it is in
-  var draggable: (drag: (Any) -> Void, scroll: Scroll)? {
-    let up = Array(sequence(first: self as NSView, next: \.superview))
-    guard let drag = up.lazy.compactMap({ ($0 as? Box)?.flex.handlers["onDrag"] }).first,
-          let scroll = up.lazy.compactMap({ $0 as? Scroll }).first else { return nil }
-    return (drag, scroll)
-  }
   #if DRIVER
   /// How many events have been handled while dragging; tests use it to know the last one took effect
   static var followed = 0
@@ -231,10 +265,15 @@ final class Box: Surface, Control {
   #endif
 }
 
-#if os(macOS)
 private let fadeTime = 0.2, slideTime = 0.4
 /// The user has turned on Reduce Motion in System Settings
-private var still: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+private var still: Bool {
+  #if os(macOS)
+  NSWorkspace.shared.accessibilityDisplayShouldReduceMotion
+  #else
+  UIAccessibility.isReduceMotionEnabled
+  #endif
+}
 private func slide(_ key: String, from: CGFloat?, to: CGFloat?) -> CAAnimation {
   let slide = CASpringAnimation(perceptualDuration: slideTime, bounce: 0)
   slide.keyPath = key
@@ -248,7 +287,6 @@ private func aim(_ animation: CABasicAnimation, _ from: CGFloat?, _ to: CGFloat?
   if to != nil { animation.fillMode = .forwards; animation.isRemovedOnCompletion = false }
   return animation
 }
-#endif
 
 private func natural(_ view: Control, _ limit: CGFloat) -> CGSize {
   let size = view.flex.measured[limit] ?? view.natural(limit)
@@ -264,12 +302,11 @@ func measure(_ view: Control, _ maxWidth: CGFloat) -> CGSize {
 }
 
 private func fitInto(_ view: Control, _ frame: CGRect) {
-  let next = frame.integral, before = view.frame
-  if before != next { view.frame = next }
-  #if os(macOS)
+  let next = frame.integral, before = view.spot
+  if before != next { view.spot = next }
   // The position is new at once and only the picture slides over from the old one, so clicks and tests see the final position
   let across = before.minX - next.minX, down = before.minY - next.minY, far = hypot(across, down)
-  if far != 0, far <= view.flex.glide, before.size == next.size, let layer = view.layer, !still {
+  if far != 0, far <= view.flex.glide, before.size == next.size, let layer = view.paper, !still {
     for (key, by) in [("transform.translation.x", across), ("transform.translation.y", down)] where by != 0 {
       let glide: CABasicAnimation
       if far > 80 { glide = slide(key, from: by, to: nil) as! CABasicAnimation } else { // moves over a long way take as long as a whole panel sliding in
@@ -284,20 +321,35 @@ private func fitInto(_ view: Control, _ frame: CGRect) {
     }
   }
   if view.flex.entering { (view as? Box)?.enter() }
-  #endif
   settle(view)
+}
+private extension PView {
+  /// AppKit's views may have none
+  var paper: CALayer? { layer }
+  /// Where it is, not counting a swipe that has it moved aside
+  #if os(macOS)
+  var spot: CGRect { get { frame } set { frame = newValue } }
+  #else
+  var spot: CGRect {
+    get { CGRect(x: center.x - bounds.width / 2, y: center.y - bounds.height / 2, width: bounds.width, height: bounds.height) }
+    set {
+      if bounds.size != newValue.size { bounds.size = newValue.size }
+      center = CGPoint(x: newValue.midX, y: newValue.midY)
+    }
+  }
+  #endif
 }
 
 func settle(_ view: Control) {
   if let box = view as? Box { return box.place() }
   if let scroll = view as? Scroll {
-    #if os(macOS)
     if scroll.sideways {
       scroll.fit(CGSize(width: max(scroll.bounds.width, scroll.content.natural(0).width), height: scroll.bounds.height))
       scroll.content.place()
       if scroll.report() { root(of: scroll)?.again = true }
       return
     }
+    #if os(macOS)
     scroll.tile() // let the system work out the room for scroll bars and the toolbar first
     let width = scroll.contentSize.width
     #else
@@ -307,9 +359,7 @@ func settle(_ view: Control) {
     scroll.fit(CGSize(width: width, height: ceil(natural(scroll.content, width).height)))
     scroll.content.place()
     if scroll.report() { root(of: scroll)?.again = true }
-    #if os(macOS)
     scroll.revealTarget()
-    #endif
     return
   }
   if let wrapper = view as? Wrapper {
@@ -371,7 +421,8 @@ final class Root: Surface {
       again = false
       fit()
       for case let view as Control in subviews {
-        if view.frame != bounds { view.frame = bounds }
+        let room = room(for: view)
+        if view.frame != room { view.frame = room }
         settle(view)
       }
       if !again { return }
@@ -425,7 +476,26 @@ final class Root: Surface {
     }
   }
   @objc private func keyChanged() { trackSoon() }
+  private func room(for view: Control) -> CGRect { bounds }
   #else
   override func layoutSubviews() { super.layoutSubviews(); flush() }
+  override func didMoveToWindow() { super.didMoveToWindow(); Keyboard.watch(self) }
+  override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); stale() }
+  /// Keeps clear of everything the system covers: the status bar, the home indicator, the keyboard
+  var safe = false
+  private func room(for view: Control) -> CGRect {
+    // The sides are kept clear in any case: a sidebar floats there, and in landscape the camera is there
+    let inset = safeAreaInsets, all = safe && !(view is Edged)
+    if view is Edged { return bounds }
+    return bounds.inset(by: UIEdgeInsets(top: all ? inset.top : 0, left: inset.left, bottom: all ? max(inset.bottom, Keyboard.over(self)) : 0, right: inset.right))
+  }
+  /// What the system covers changed, and everything that keeps clear of it has to be laid out again
+  func stale() {
+    func dirty(_ view: PView) {
+      if let control = view as? Control, !(view is Keeper) { control.flex.dirty = true; control.subviews.forEach(dirty) }
+    }
+    subviews.forEach(dirty)
+    invalidate()
+  }
   #endif
 }

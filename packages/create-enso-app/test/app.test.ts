@@ -29,6 +29,10 @@ test.concurrent("pnpm test:mac: the real Mac app passes the same tests", async (
   expect(await run("pnpm", ["test:mac"])).toEqual({ code: 0, said: expect.stringMatching(/Tests\s+1 passed/) })
 }, 180_000)
 
+test.concurrent("pnpm test:ios: so does the real iPhone app", async () => {
+  expect(await run("pnpm", ["test:ios"])).toEqual({ code: 0, said: expect.stringMatching(/Tests\s+1 passed/) })
+}, 180_000)
+
 test.concurrent("the iPhone app builds, from an Xcode that was opened from the Dock", async () => {
   const { HOME, USER, SHELL, TMPDIR } = process.env, out = join(app, "build/ios")
   const built = await run("xcodebuild", ["-quiet", "-project", `${name}.xcodeproj`, "-scheme", name, "-configuration", "Debug", "-destination", "generic/platform=iOS Simulator", `SYMROOT=${out}`, `OBJROOT=${out}/parts`, "build"],

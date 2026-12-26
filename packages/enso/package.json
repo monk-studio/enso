@@ -12,7 +12,9 @@
   "files": ["src", "native", "xcode"],
   "exports": {
     ".": "./src/index.ts",
+    "./kit": "./src/kit.ts",
     "./mac": "./src/mac.ts",
+    "./phone": "./src/phone.ts",
     "./dom": "./src/dom.ts",
     "./native": "./src/native.ts",
     "./native/*": "./native/*",
@@ -29,6 +31,7 @@
     "check": "tsc",
     "test": "vitest run",
     "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run example",
+    "test:ios": "example/build.sh ios-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh $DEVICE)} APP=example/build/ios-test/Enso.app vitest run --no-file-parallelism example",
     "dev": "vite example --port 5199",
     "bench": "vite build bench && vite preview bench --port 5200"
   },
