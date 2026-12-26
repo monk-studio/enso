@@ -17,6 +17,20 @@
     // Tests that try hundreds of random cases check what applies to each
     "vitest/no-conditional-expect": "off"
   },
+  "overrides": [
+    {
+      // The core stays usable without any controls, so a game or another UI can be built on it
+      "files": ["packages/enso/src/{signal,core,render,faults,paged}.ts"],
+      "rules": {
+        "no-restricted-imports": ["error", {
+          "patterns": [{
+            "group": ["*", "!effect", "!effect/**", "!./signal", "!./core", "!./render", "!./faults", "!./paged"],
+            "message": "The core imports only itself and Effect: no controls, no platform."
+          }]
+        }]
+      }
+    }
+  ],
   "env": {
     "builtin": true
   }
