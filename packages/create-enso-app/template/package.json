@@ -1,0 +1,27 @@
+{
+  "name": "__SLUG__",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "packageManager": "pnpm@11.6.0",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build",
+    "check": "tsc && tsc -p tsconfig.native.json",
+    "lint": "oxlint",
+    "test": "vitest run",
+    "test:mac": "sh node_modules/@monk-studio/enso/xcode/test-mac.sh"
+  },
+  "dependencies": {
+    "@monk-studio/enso": "__ENSO__",
+    "effect": "^4.2.2"
+  },
+  "devDependencies": {
+    "@types/node": "^26.6.12",
+    "oxlint": "^1.99.0",
+    "oxlint-tsgolint": "^7.1.2000",
+    "typescript": "^7.1.2",
+    "vite": "^8.4.6",
+    "vitest": "^5.1.2"
+  }
+}

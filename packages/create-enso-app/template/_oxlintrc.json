@@ -1,0 +1,10 @@
+{
+  "$schema": "./node_modules/oxlint/configuration_schema.json",
+  "plugins": ["typescript", "unicorn", "oxc", "vitest"],
+  "categories": { "correctness": "error" },
+  "options": { "typeAware": true },
+  "rules": {
+    // A promise nobody waits for loses its error: on native, JavaScriptCore does not even report it
+    "typescript/no-misused-promises": "error"
+  }
+}

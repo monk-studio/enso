@@ -31,6 +31,8 @@
       }
     }
   ],
+  // Has a lint config of its own, and is linted in a finished app by create-enso-app's tests
+  "ignorePatterns": ["packages/create-enso-app/template"],
   "env": {
     "builtin": true
   }

@@ -30,13 +30,24 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
 | `…/faults` | What a report of an unexpected error looks like |
 | `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
-| `native/*.swift` | The native side: bridge, layout, controls. Compiled together with the app's own Swift |
+| `native/*.swift` | The native side: startup, bridge, layout, controls. Compiled together with the app's own Swift |
+| `xcode/*.sh` | What an app's Xcode project runs: bundling the TypeScript, and testing the real Mac app |
 
 The web has only the basic controls so far. What is in `…/mac` does not exist on the web or iOS yet.
 
 Between the framework and a platform there are only four operations: create, set a property, insert, remove (`HostOps` in `src/render.ts`).
 
-## Using it in another project
+## Using it in an app
+
+[`create-enso-app`](../create-enso-app) sets up everything. The app's `main.swift` is one line; the window, the menus and the scene are in `native/App.swift`:
+
+```swift
+EnsoApp(size: CGSize(width: 480, height: 560)).run()
+```
+
+`controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with a sidebar, starts a `Bridge` itself, as Finer Mac does.
+
+Finer Mac is older than that and still uses npm:
 
 ```json
 "dependencies": { "@monk-studio/enso": "file:~/@monk-studio/enso/packages/enso", "effect": "^4.2.2" }
@@ -44,7 +55,7 @@ Between the framework and a platform there are only four operations: create, set
 
 - The project's `.npmrc` needs `install-links=true`, which copies the package in just as if it had been published. By default npm makes a symlink, and that leaves two copies of `effect`.
 - After a change here, neither `npm install` nor `npm update` notices. Delete `node_modules/@monk-studio/enso` and install again. In Finer Mac that is `npm run enso`, and its tests fail if you forget.
-- To build a native app, pass `node_modules/@monk-studio/enso/native/*.swift` to `swiftc` along with the app's own Swift. `example/main.swift` shows what an entry point looks like.
+- It passes `node_modules/@monk-studio/enso/native/*.swift` to `swiftc` along with its own Swift.
 
 ## When something goes wrong
 
@@ -60,11 +71,13 @@ An error the code expects is in the type of its Effect and gets handled there. E
 | `exception` | AppKit caught an Objective-C exception | Goes on |
 | `crash` | The app died | Reports it the next time it starts |
 
-A native app keeps its reports on disk, in the folder `faults`, until [Abbey](../abbey) has them. Nothing leaves the device before `main.swift` says where to, first thing:
+A native app keeps its reports on disk, in the folder `faults`, until [Abbey](../abbey) has them. Nothing leaves the device before `main.swift` says where to:
 
 ```swift
-Faults.start(abbey: URL(string: "https://…"))
+EnsoApp(abbey: URL(string: "https://…")).run()
 ```
+
+An app that starts a `Bridge` itself calls `Faults.start(abbey:)` first thing.
 
 On the web, `launch` takes the address as its third argument.
 
@@ -92,4 +105,4 @@ pnpm check && pnpm test
 pnpm test:mac
 ```
 
-The second one builds a real Mac app and operates it like a user would. `example/build.sh ios` builds for iOS, and `pnpm dev` serves the web version (the task list is at `/tasks.html`).
+The second one builds a real Mac app and runs the same scenario on it (`example/tasks.test.ts`). `example/build.sh ios` builds for iOS, and `pnpm dev` serves the web version (the task list is at `/tasks.html`).
