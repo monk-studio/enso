@@ -400,6 +400,8 @@ protocol Slides: NSView { func place(of value: Double) -> CGPoint }
 final class Slider: NSSlider, Control {
   let flex = Flex()
   private(set) var dragging = false
+  /// The value last asked for. The system cuts a value down to the maximum of that moment, and the maximum may come after the value
+  private var wanted = 0.0
   init() {
     super.init(frame: .zero)
     controlSize = .mini
@@ -409,8 +411,13 @@ final class Slider: NSSlider, Control {
   }
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
-    case "value": if !dragging { doubleValue = Double(number(value)); paint() }
-    case "max": maxValue = Double(number(value)); paint()
+    case "value":
+      wanted = Double(number(value))
+      if !dragging { doubleValue = wanted; paint() }
+    case "max":
+      maxValue = Double(number(value))
+      if !dragging { doubleValue = wanted }
+      paint()
     case "look": if value as? String == "bar" { strip() }
     case "label": setAccessibilityLabel(value as? String)
     default: return false
