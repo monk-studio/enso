@@ -47,7 +47,7 @@ EnsoApp(size: CGSize(width: 480, height: 560)).run()
 
 `controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with a sidebar, starts a `Bridge` itself, as Finer Mac does.
 
-Finer Mac is older than that and still uses npm:
+Finer Mac has an Xcode project like that, but is older and still uses npm:
 
 ```json
 "dependencies": { "@monk-studio/enso": "file:~/@monk-studio/enso/packages/enso", "effect": "^4.2.2" }
@@ -55,7 +55,6 @@ Finer Mac is older than that and still uses npm:
 
 - The project's `.npmrc` needs `install-links=true`, which copies the package in just as if it had been published. By default npm makes a symlink, and that leaves two copies of `effect`.
 - After a change here, neither `npm install` nor `npm update` notices. Delete `node_modules/@monk-studio/enso` and install again. In Finer Mac that is `npm run enso`, and its tests fail if you forget.
-- It passes `node_modules/@monk-studio/enso/native/*.swift` to `swiftc` along with its own Swift.
 
 ## When something goes wrong
 

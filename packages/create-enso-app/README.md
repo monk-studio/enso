@@ -18,6 +18,7 @@ This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode pro
 `template/` is the app as it will be, with `__NAME__`, `__SLUG__`, `__ID__` and `__ENSO__` where the names go.
 
 - `project.xcproj` is Xcode's JSON project format, so a new app needs Xcode 27 or later. It is short enough to write by hand. [xcode-project-format](https://github.com/apple/xcode-project-format) describes it and becomes useful once something here has to change projects that already exist, such as adding a widget. It does not check references: it reads files that Xcode then refuses to open.
+- A setting should not be there both plain and with `[config=Debug]`: the plain one wins. Write one for each configuration.
 - What every app shares belongs in `packages/enso` (`native/App.swift`, `xcode/`), not in the template: that way apps get it by updating Enso.
 
 ## Checking
