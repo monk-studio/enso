@@ -48,7 +48,7 @@ interface Bridge {
   share(what: string, from: string): void
   onLink(heard: (url: string) => void): void
   resource(file: string): string | null
-  loadKept(cloud: boolean, key: string): Plain | null | undefined
+  loadKept(cloud: boolean, key: string): Plain | null
   saveKept(cloud: boolean, key: string, value: Plain | null): void
   listenCloud(heard: (first: boolean) => void): void
   dress(headers: (url: string) => object): void
@@ -104,7 +104,7 @@ const spread = <A>(start: (heard: (value: A) => void) => void) => {
     return () => { all.delete(heard) }
   }
 }
-const kept = (cloud: boolean) => ({ load: (key: string) => bridge.loadKept(cloud, key) ?? null, save: (key: string, value: Plain | null) => bridge.saveKept(cloud, key, value) })
+const kept = (cloud: boolean) => ({ load: (key: string) => bridge.loadKept(cloud, key), save: (key: string, value: Plain | null) => bridge.saveKept(cloud, key, value) })
 /** Network, storage, keychain, database, files, and a few small things the system does */
 export const NativeSystem = Layer.mergeAll(
   Layer.succeed(Storage, { load: (key) => bridge.load(key), save: (key, value) => bridge.save(key, value) }),

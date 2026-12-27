@@ -2,6 +2,9 @@
 
 import Foundation
 import StoreKit
+#if os(iOS)
+import UIKit
+#endif
 
 final class Till {
   static let shared = Till()
@@ -69,6 +72,11 @@ final class Till {
   func review() {
     #if os(macOS)
     Task { @MainActor in if NSApp.isActive, let front = NSApp.mainWindow?.contentViewController { AppStore.requestReview(in: front) } }
+    #else
+    Task { @MainActor in
+      let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+      if let front = scenes.first(where: { $0.activationState == .foregroundActive }) { AppStore.requestReview(in: front) }
+    }
     #endif
   }
   #endif

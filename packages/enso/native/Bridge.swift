@@ -21,6 +21,9 @@ private func cast<T>(_ value: Any) throws -> T {
 /// Takes a list of things with functions in them, which only make sense as the JS values they are
 protocol Lists { func take(_ key: String, _ value: JSValue) -> Bool }
 
+/// What a function called from JS returns when there is nothing: a nil would arrive as undefined, and native.ts promises null
+private func orNull(_ value: Any?) -> Any { value ?? NSNull() }
+
 final class Bridge {
   let root = Root()
   /// Optional second root, for the sidebar
@@ -134,10 +137,10 @@ final class Bridge {
     let clearTimer: @convention(block) (Int) -> Void = { [unowned self] id in timers.removeValue(forKey: id)?.invalidate() }
     let now: @convention(block) () -> Double = { ProcessInfo.processInfo.systemUptime * 1000 }
     let log: @convention(block) (String) -> Void = { print("js: \($0)") }
-    let env: @convention(block) (String) -> String? = { ProcessInfo.processInfo.environment[$0] }
-    let load: @convention(block) (String) -> String? = { Disk.shared.load($0) }
+    let env: @convention(block) (String) -> Any = { orNull(ProcessInfo.processInfo.environment[$0]) }
+    let load: @convention(block) (String) -> Any = { orNull(Disk.shared.load($0)) }
     let save: @convention(block) (String, JSValue) -> Void = { Disk.shared.save($0, $1.isString ? $1.toString() : nil) }
-    let loadSecret: @convention(block) (String) -> String? = { Vault.load($0) }
+    let loadSecret: @convention(block) (String) -> Any = { orNull(Vault.load($0)) }
     let saveSecret: @convention(block) (String, JSValue) -> Void = { Vault.save($0, $1.isString ? $1.toString() : nil) }
     let http: @convention(block) (String, String, [String: String], JSValue, Double, JSValue) -> Int = { [unowned self] method, url, headers, body, timeout, done in
       web.send(method, url, headers, body.isString ? body.toString() : nil, timeout) { done.call(withArguments: [$0, $1, $2, $3]) }
@@ -174,8 +177,8 @@ final class Bridge {
     let openUrl: @convention(block) (String) -> Void = { URL(string: $0).map(Outside.open) }
     let share: @convention(block) (String, String) -> Void = { [unowned self] text, id in Outside.share(text, from: id.isEmpty ? nil : find(id)) }
     let onLink: @convention(block) (JSValue) -> Void = { heard in Links.heard = { heard.call(withArguments: [$0]) } }
-    let resource: @convention(block) (String) -> String? = { name in Bundle.main.url(forResource: name, withExtension: nil).flatMap { try? String(contentsOf: $0, encoding: .utf8) } }
-    let loadKept: @convention(block) (Bool, String) -> Any? = { ($0 ? Values.cloud : Values.defaults).load($1) }
+    let resource: @convention(block) (String) -> Any = { name in orNull(Bundle.main.url(forResource: name, withExtension: nil).flatMap { try? String(contentsOf: $0, encoding: .utf8) }) }
+    let loadKept: @convention(block) (Bool, String) -> Any = { orNull(($0 ? Values.cloud : Values.defaults).load($1)) }
     let saveKept: @convention(block) (Bool, String, JSValue) -> Void = { ($0 ? Values.cloud : Values.defaults).save($1, $2.isNull ? nil : $2.isBoolean ? $2.toBool() : $2.toObject()) }
     let listenCloud: @convention(block) (JSValue) -> Void = { heard in Values.cloud.listen { heard.call(withArguments: [$0]) } }
     let dress: @convention(block) (JSValue) -> Void = { react in
