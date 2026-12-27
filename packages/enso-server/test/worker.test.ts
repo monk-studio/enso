@@ -1,11 +1,11 @@
 import { afterAll, beforeAll, expect, test } from "vitest"
 import type { FaultKind, Report } from "@monk-studio/enso/faults"
 import { KINDS, read, sameness } from "../src/faults.ts"
-import { startAbbey } from "./abbey.ts"
+import { startServer } from "./server.ts"
 
-let abbey: Awaited<ReturnType<typeof startAbbey>>
-beforeAll(async () => { abbey = await startAbbey("app.one", "app.two") }, 60_000)
-afterAll(() => abbey.stop())
+let server: Awaited<ReturnType<typeof startServer>>
+beforeAll(async () => { server = await startServer("app.one", "app.two") }, 60_000)
+afterAll(() => server.stop())
 
 let made = 0, senders = 0
 const report = (over: Partial<Report> = {}): Report => ({
@@ -15,7 +15,7 @@ const report = (over: Partial<Report> = {}): Report => ({
 })
 /** Everybody has an address of their own, unless said otherwise */
 const send = async (body: unknown, from = `10.0.0.${++senders}`) => {
-  const answer = await fetch(`${abbey.url}/v1/faults`, { method: "POST", headers: { "cf-connecting-ip": from }, body: typeof body === "string" ? body : JSON.stringify(body) })
+  const answer = await fetch(`${server.url}/v1/faults`, { method: "POST", headers: { "cf-connecting-ip": from }, body: typeof body === "string" ? body : JSON.stringify(body) })
   return { status: answer.status, body: await answer.json().catch(() => undefined) as any }
 }
 
@@ -33,8 +33,8 @@ test("takes reports in, and one that arrives twice counts once", async () => {
   const one = report({ message: "twice" }), other = report({ message: "twice", run: "run-2", app: { ...report().app, version: "1.3" } })
   expect(await send({ reports: [one, other] })).toEqual({ status: 200, body: { accepted: 2, refused: 0 } })
   expect((await send({ reports: [one] })).status).toBe(200)
-  expect(await abbey.sql("SELECT id, version FROM faults WHERE message = 'twice' ORDER BY at")).toEqual([{ id: one.id, version: "1.2" }, { id: other.id, version: "1.3" }])
-  const [problem] = await abbey.sql("SELECT * FROM problems WHERE message = 'twice'")
+  expect(await server.sql("SELECT id, version FROM faults WHERE message = 'twice' ORDER BY at")).toEqual([{ id: one.id, version: "1.2" }, { id: other.id, version: "1.3" }])
+  const [problem] = await server.sql("SELECT * FROM problems WHERE message = 'twice'")
   expect(problem).toMatchObject({ runs: 2, last: other.at, app: "app.one", control_id: "save" })
   expect(problem.versions.split(",").toSorted()).toEqual(["1.2", "1.3"])
 }, 30_000)
@@ -58,15 +58,15 @@ test("serves many apps and keeps them apart; a new one needs no deploy", async (
   const from = (id: string) => ({ reports: [report({ message: "same words", app: { ...report().app, id } })] })
   for (const id of ["app.one", "app.two"]) expect((await send(from(id))).status).toBe(200)
   expect((await send(from("app.three"))).status).toBe(403)
-  await abbey.add("app.three")
+  await server.add("app.three")
   expect((await send(from("app.three"))).status).toBe(200)
   // The same words from three apps are three problems
-  expect((await abbey.sql("SELECT app FROM problems WHERE message = 'same words' ORDER BY app")).map((r) => r.app)).toEqual(["app.one", "app.three", "app.two"])
+  expect((await server.sql("SELECT app FROM problems WHERE message = 'same words' ORDER BY app")).map((r) => r.app)).toEqual(["app.one", "app.three", "app.two"])
   expect((await send({ reports: [...from("app.one").reports, ...from("app.two").reports] })).status).toBe(400)
 }, 30_000)
 
 test("an app that goes wild has to wait, the others do not", async () => {
-  await abbey.add("app.wild")
+  await server.add("app.wild")
   let refused = 0
   for (let wave = 0; wave < 70; wave++) {
     const wild = await Promise.all(Array.from({ length: 20 }, (_, i) => send({ reports: [report({ app: { ...report().app, id: "app.wild" } })] }, `10.2.${wave}.${i}`)))
@@ -99,12 +99,12 @@ test("puts together what has the same cause, and nothing else", async () => {
 
 test("forgets reports after 90 days", async () => {
   await send({ reports: [report({ message: "old" }), report({ message: "new" })] })
-  await abbey.sql(`UPDATE faults SET received = ${Date.now() - 91 * 86_400_000} WHERE message = 'old'`)
-  expect((await fetch(`${abbey.url}/__scheduled`)).status).toBe(200)
-  expect(await abbey.sql("SELECT message FROM faults WHERE message IN ('old', 'new')")).toEqual([{ message: "new" }])
+  await server.sql(`UPDATE faults SET received = ${Date.now() - 91 * 86_400_000} WHERE message = 'old'`)
+  expect((await fetch(`${server.url}/__scheduled`)).status).toBe(200)
+  expect(await server.sql("SELECT message FROM faults WHERE message IN ('old', 'new')")).toEqual([{ message: "new" }])
 }, 30_000)
 
 test("has nothing else to offer", async () => {
-  expect((await fetch(`${abbey.url}/v1/faults`)).status).toBe(405)
-  expect((await fetch(`${abbey.url}/`)).status).toBe(404)
+  expect((await fetch(`${server.url}/v1/faults`)).status).toBe(405)
+  expect((await fetch(`${server.url}/`)).status).toBe(404)
 })

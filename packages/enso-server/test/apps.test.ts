@@ -9,33 +9,33 @@ import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { text } from "node:stream/consumers"
 import { afterAll, beforeAll, expect, test } from "vitest"
-import { startAbbey } from "./abbey.ts"
+import { startServer } from "./server.ts"
 
 const app = join(import.meta.dirname, "faulty/build/Faulty.app/Contents/MacOS/Faulty")
-let abbey: Awaited<ReturnType<typeof startAbbey>>, senders = 0
-/** Stands between the apps and Abbey, so that each request comes from somebody else, as it would outside. From one address, Abbey takes only so many a minute */
+let server: Awaited<ReturnType<typeof startServer>>, senders = 0
+/** Stands between the apps and the server, so that each request comes from somebody else, as it would outside. From one address, the server takes only so many a minute */
 const world = createServer((request, answer) => void (async () => {
-  const from = await fetch(abbey.url + request.url, { method: request.method, headers: { "cf-connecting-ip": `10.0.0.${++senders}` }, body: await text(request) })
+  const from = await fetch(server.url + request.url, { method: request.method, headers: { "cf-connecting-ip": `10.0.0.${++senders}` }, body: await text(request) })
   answer.writeHead(from.status).end(await from.text())
 })())
 beforeAll(async () => {
   const built = once(spawn(join(import.meta.dirname, "faulty/build.sh"), { stdio: "inherit" }), "exit")
-  abbey = await startAbbey("dev.enso.faulty")
+  server = await startServer("dev.enso.faulty")
   await once(world.listen(0, "127.0.0.1"), "listening")
   if ((await built)[0] !== 0) throw new Error("the faulty app does not build")
 }, 180_000)
-afterAll(async () => { world.close(); world.closeAllConnections(); await abbey.stop() })
+afterAll(async () => { world.close(); world.closeAllConnections(); await server.stop() })
 
 const newStore = () => mkdtempSync(join(tmpdir(), "faulty-"))
 /** One start of the app until it ends by itself. The signal it died of, or its exit code */
 const start = async (how: string, store: string, address = `http://127.0.0.1:${(world.address() as AddressInfo).port}`) => {
   // Without this, macOS asks after a crash whether to open the windows again, in a dialog that waits for whoever sits at this Mac
-  const child = spawn(app, ["-ApplePersistenceIgnoreState", "YES"], { env: { ...process.env, BREAK: how, STORE: store, ...(address && { ABBEY: address }) }, stdio: "ignore", timeout: 20_000 })
+  const child = spawn(app, ["-ApplePersistenceIgnoreState", "YES"], { env: { ...process.env, BREAK: how, STORE: store, ...(address && { SERVER: address }) }, stdio: "ignore", timeout: 20_000 })
   const [code, signal] = await once(child, "exit")
   return { ended: signal ?? code }
 }
 const waiting = (store: string) => (existsSync(join(store, "faults")) ? readdirSync(join(store, "faults")).filter((f) => f.endsWith(".json") || f.endsWith(".crash")) : [])
-const arrived = async () => (await abbey.sql("SELECT * FROM faults ORDER BY at")).map((r) => ({ ...r, stack: JSON.parse(r.stack) as Array<Record<string, any>> }) as Record<string, any>)
+const arrived = async () => (await server.sql("SELECT * FROM faults ORDER BY at")).map((r) => ({ ...r, stack: JSON.parse(r.stack) as Array<Record<string, any>> }) as Record<string, any>)
 
 test("mistakes in JS and mistakes in what JS hands to Swift: all of them arrive, and the app goes on", async () => {
   const store = newStore(), { ended } = await start("js", store)

@@ -82,13 +82,13 @@ An error the code expects is in the type of its Effect and gets handled there. E
 | `exception` | AppKit caught an Objective-C exception | Goes on |
 | `crash` | The app died | Reports it the next time it starts |
 
-A native app keeps its reports on disk, in the folder `faults`, until [Abbey](../abbey) has them. Nothing leaves the device before `main.swift` says where to:
+A native app keeps its reports on disk, in the folder `faults`, until [the server](../enso-server) has them. Nothing leaves the device before `main.swift` says where to:
 
 ```swift
-EnsoApp(abbey: URL(string: "https://…")).run()
+EnsoApp(server: URL(string: "https://…")).run()
 ```
 
-An app that starts a `Bridge` itself calls `Faults.start(abbey:)` first thing.
+An app that starts a `Bridge` itself calls `Faults.start(server:)` first thing.
 
 On the web, `launch` takes the address as its third argument.
 

@@ -12,7 +12,7 @@ struct EnsoApp {
   var size = CGSize(width: 880, height: 600)
   var minSize = CGSize(width: 340, height: 300)
   /// Where error reports go. Without an address they stay on the device
-  var abbey: URL?
+  var server: URL?
   /// Controls the app adds itself, for custom("name") in TypeScript: type name → how to make one
   var controls: [String: () -> Control] = [:]
   /// Functions the app adds itself for JS
@@ -25,7 +25,7 @@ struct EnsoApp {
 
   /// Does not return until the app quits
   func run() {
-    Faults.start(abbey: abbey)
+    Faults.start(server: server)
     EnsoApp.running = self
     #if os(macOS)
     let app = NSApplication.shared, delegate = MacDelegate()

@@ -15,8 +15,8 @@ const freePort = () => new Promise<number>((resolve) => {
   const server = createServer().listen(0, "127.0.0.1", () => { const { port } = server.address() as { port: number }; server.close(() => resolve(port)) })
 })
 
-export const startAbbey = async (...apps: string[]) => {
-  const store = mkdtempSync(join(tmpdir(), "abbey-")), port = await freePort()
+export const startServer = async (...apps: string[]) => {
+  const store = mkdtempSync(join(tmpdir(), "enso-server-")), port = await freePort()
   const d1 = (...args: string[]) => promisify(execFile)("wrangler", ["d1", ...args, "--local", "--persist-to", store], { cwd: root, env })
     .then((done) => done.stdout, (e) => { throw new Error(`${e.message}\n${e.stdout}`) })
   await d1("migrations", "apply", "DB")
@@ -26,7 +26,7 @@ export const startAbbey = async (...apps: string[]) => {
   const url = `http://127.0.0.1:${port}`
   for (let i = 0; ; i++) {
     if (await fetch(url).then(() => true, () => false)) break
-    if (i > 200 || server.exitCode !== null) throw new Error(`abbey did not start: ${log}`)
+    if (i > 200 || server.exitCode !== null) throw new Error(`the server did not start: ${log}`)
     await sleep(100)
   }
   const sql = async (command: string): Promise<Array<Record<string, any>>> => JSON.parse(await d1("execute", "DB", "--json", "--command", command))[0].results

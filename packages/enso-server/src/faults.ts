@@ -1,4 +1,4 @@
-// Takes in error reports. What they look like is defined by packages/enso/src/faults.ts; test/abbey.test.ts makes sure both sides agree.
+// Takes in error reports. What they look like is defined by packages/enso/src/faults.ts; test/worker.test.ts makes sure both sides agree.
 // The answer tells an app what to do with what it sent: 2xx, 400 and 413 mean forget it, anything else means try again later.
 import type { Env } from "./worker"
 

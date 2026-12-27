@@ -15,33 +15,6 @@ importers:
         specifier: ^7.1.2000
         version: 7.1.2000
 
-  packages/abbey:
-    devDependencies:
-      '@cloudflare/workers-types':
-        specifier: ^5.20261223.1
-        version: 5.20261223.1
-      '@monk-studio/enso':
-        specifier: workspace:*
-        version: link:../enso
-      '@types/node':
-        specifier: ^26.6.12
-        version: 26.6.12
-      effect:
-        specifier: ^4.2.2
-        version: 4.2.2
-      typescript:
-        specifier: ^7.1.2
-        version: 7.1.2
-      vite:
-        specifier: ^8.4.6
-        version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)
-      vitest:
-        specifier: ^5.1.2
-        version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2))
-      wrangler:
-        specifier: ^4.177.0
-        version: 4.177.0(@types/node@26.6.12)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)))
-
   packages/create-enso-app:
     devDependencies:
       '@types/node':
@@ -83,6 +56,33 @@ importers:
       vitest:
         specifier: ^5.1.2
         version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2))
+
+  packages/enso-server:
+    devDependencies:
+      '@cloudflare/workers-types':
+        specifier: ^5.20261223.1
+        version: 5.20261223.1
+      '@monk-studio/enso':
+        specifier: workspace:*
+        version: link:../enso
+      '@types/node':
+        specifier: ^26.6.12
+        version: 26.6.12
+      effect:
+        specifier: ^4.2.2
+        version: 4.2.2
+      typescript:
+        specifier: ^7.1.2
+        version: 7.1.2
+      vite:
+        specifier: ^8.4.6
+        version: 8.4.6(@types/node@26.6.12)(esbuild@0.28.2)
+      vitest:
+        specifier: ^5.1.2
+        version: 5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2))
+      wrangler:
+        specifier: ^4.177.0
+        version: 4.177.0(@types/node@26.6.12)(vitest@5.1.2(@types/node@26.6.12)(vite@8.4.6(@types/node@26.6.12)(esbuild@0.28.2)))
 
 packages:
 

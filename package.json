@@ -10,8 +10,8 @@
     "test": "pnpm -r test",
     "test:mac": "pnpm -r --workspace-concurrency=1 test:mac",
     "test:ios": "pnpm -r --workspace-concurrency=1 test:ios",
-    "deploy": "pnpm --filter @monk-studio/abbey run deploy",
-    "abbey": "pnpm --filter @monk-studio/abbey --silent run abbey"
+    "deploy": "pnpm --filter @monk-studio/enso-server run deploy",
+    "enso-server": "pnpm --filter @monk-studio/enso-server --silent run enso-server"
   },
   "devDependencies": {
     "oxlint": "^1.99.0",

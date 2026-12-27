@@ -37,7 +37,7 @@ final class AppDelegate: NSObject, NSApplicationDelegate {
   }
 }
 
-Faults.start(abbey: ProcessInfo.processInfo.environment["ABBEY"].flatMap(URL.init))
+Faults.start(server: ProcessInfo.processInfo.environment["SERVER"].flatMap(URL.init))
 let delegate = AppDelegate()
 NSApplication.shared.setActivationPolicy(.prohibited)
 NSApplication.shared.delegate = delegate

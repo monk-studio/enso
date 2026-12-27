@@ -1,5 +1,5 @@
 // Unexpected errors as data, Swift's side of src/faults.ts. Everything passes through here: what JS reports, what Swift had to skip,
-// exceptions the system raised, and crashes. Each is kept on disk as one file until Abbey has it, so nothing is lost offline or in a crash.
+// exceptions the system raised, and crashes. Each is kept on disk as one file until the server has it, so nothing is lost offline or in a crash.
 
 import CryptoKit
 import Foundation
@@ -15,12 +15,12 @@ enum Faults {
   private static let folder = Disk.shared.folder.appendingPathComponent("faults")
   private static let run = UUID().uuidString.lowercased()
   private static var started = false
-  private static var abbey: URL?
+  private static var server: URL?
   private static var seen: [String: Int] = [:]
 
   /// Call it first thing, so nothing goes wrong unseen; the bridge does if the app has not. Without an address, faults are collected but nothing leaves the device
-  static func start(abbey address: URL? = nil) {
-    if let address { queue.async { abbey = address; send(after: 1) } }
+  static func start(server address: URL? = nil) {
+    if let address { queue.async { server = address; send(after: 1) } }
     guard !started else { return }
     started = true
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
@@ -186,16 +186,16 @@ enum Faults {
 
   /// Several at once usually have one cause, so it waits a moment and sends them together
   private static func send(after seconds: Double) {
-    guard abbey != nil, !sending, pause == 0 || seconds >= pause else { return }
+    guard server != nil, !sending, pause == 0 || seconds >= pause else { return }
     due?.cancel()
     due = DispatchWorkItem { send() }
     queue.asyncAfter(deadline: .now() + seconds, execute: due!)
   }
   private static func send() {
     let batch = files("json").prefix(20)
-    guard let abbey, !batch.isEmpty else { return }
+    guard let server, !batch.isEmpty else { return }
     let reports = batch.compactMap { (try? Data(contentsOf: $0)).flatMap { try? JSONSerialization.jsonObject(with: $0) } }
-    var request = URLRequest(url: abbey.appendingPathComponent("v1/faults"))
+    var request = URLRequest(url: server.appendingPathComponent("v1/faults"))
     request.httpMethod = "POST"
     request.setValue("application/json", forHTTPHeaderField: "Content-Type")
     request.httpBody = try? JSONSerialization.data(withJSONObject: ["reports": reports])

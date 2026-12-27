@@ -1,9 +1,9 @@
 {
-  "name": "@monk-studio/abbey",
+  "name": "@monk-studio/enso-server",
   "version": "0.1.0",
-  "description": "What the apps come back to: receives their error reports, and later sends out updates and counts usage. Runs on Cloudflare Workers",
+  "description": "The server for all the apps: receives their error reports, and later sends out updates and counts usage. Runs on Cloudflare Workers",
   "private": true,
-  "repository": { "type": "git", "url": "git+ssh://git@github.com/monk-studio/enso.git", "directory": "packages/abbey" },
+  "repository": { "type": "git", "url": "git+ssh://git@github.com/monk-studio/enso.git", "directory": "packages/enso-server" },
   "type": "module",
   "scripts": {
     "check": "tsc",
@@ -11,7 +11,7 @@
     "test:mac": "vitest run test/apps.test.ts",
     "dev": "CI=1 wrangler d1 migrations apply DB --local && wrangler dev",
     "deploy": "wrangler deploy && CI=1 wrangler d1 migrations apply DB --remote",
-    "abbey": "node scripts/abbey.ts"
+    "enso-server": "node scripts/enso-server.ts"
   },
   "devDependencies": {
     "@cloudflare/workers-types": "^5.20261223.1",

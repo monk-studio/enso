@@ -1,5 +1,5 @@
 // Unexpected errors as data. An error the code expects is in the type of its Effect and gets handled there; whatever ends up here is a bug.
-// Swift's side of this is native/Faults.swift. Abbey (packages/abbey) receives what both of them send.
+// Swift's side of this is native/Faults.swift. The server (packages/enso-server) receives what both of them send.
 
 export type FaultKind =
   /** The app could not start */

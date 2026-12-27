@@ -1,6 +1,6 @@
-# Abbey
+# enso-server
 
-What the apps come back to. They are out in the world; this is where they report what went wrong, and where updates and usage statistics will have their place too. One Abbey serves all apps.
+The server for apps made with Enso. They report here what went wrong, and updates and usage statistics will have their place here too. One server serves all apps.
 
 Cloudflare Workers and D1. The list of apps is in the database, so a new app needs one command and no deploy.
 
@@ -13,18 +13,18 @@ pnpm run deploy
 The first time, it asks you to log in to Cloudflare, creates the database, writes its id into `wrangler.jsonc` (commit that), and prints the address. Every time, it brings the database up to date. Then, for each app:
 
 ```bash
-pnpm abbey add com.example.app "Example"
+pnpm enso-server add com.example.app "Example"
 ```
 
-In the app, give the framework the address; see [Enso's README](../enso/README.md#when-something-goes-wrong). It is the only thing an app needs to know: each thing Abbey does has its own path below it.
+In the app, give the framework the address; see [Enso's README](../enso/README.md#when-something-goes-wrong). It is the only thing an app needs to know: each thing the server does has its own path below it.
 
 ## Looking
 
 ```bash
-pnpm abbey
+pnpm enso-server
 ```
 
-shows all apps and how they have been this week. `pnpm abbey com.example.app` lists the problems of one, `pnpm abbey 3f9a0c1b2d4e` shows one of them with its stack. This goes through your Cloudflare login: the server itself has no address for reading anything.
+shows all apps and how they have been this week. `pnpm enso-server com.example.app` lists the problems of one, `pnpm enso-server 3f9a0c1b2d4e` shows one of them with its stack. This goes through your Cloudflare login: the server itself has no address for reading anything.
 
 ## What it takes in
 
@@ -46,4 +46,4 @@ A file in `src` with its own path in `src/worker.ts`, and a migration in `migrat
 
 ## Trying it here
 
-`pnpm dev` runs everything on this machine; add `--local` to `pnpm abbey` to look into that database. The tests use the same runtime: `pnpm test` for the server, `pnpm test:mac` for a real app that breaks in every way and reports to it.
+`pnpm dev` runs everything on this machine; add `--local` to `pnpm enso-server` to look into that database. The tests use the same runtime: `pnpm test` for the server, `pnpm test:mac` for a real app that breaks in every way and reports to it.

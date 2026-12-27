@@ -1,4 +1,4 @@
-// Abbey: what all the apps come back to. Each thing it does has its own path and its own file here; which apps there are is in the table "apps".
+// The server for all the apps. Each thing it does has its own path and its own file here; which apps there are is in the table "apps".
 import { collect, forget } from "./faults"
 
 export interface Env {

@@ -4,7 +4,7 @@
 | --- | --- |
 | [`packages/enso`](packages/enso) | The UI framework: one TypeScript codebase, with native controls on the web, macOS and iOS |
 | [`packages/create-enso-app`](packages/create-enso-app) | Starts a new app: web, macOS and iOS, with an Xcode project and tests |
-| [`packages/abbey`](packages/abbey) | What all the apps come back to: takes in their error reports. Runs on Cloudflare |
+| [`packages/enso-server`](packages/enso-server) | The server for all the apps: takes in their error reports. Runs on Cloudflare |
 
 To start a new app, from wherever it should go:
 

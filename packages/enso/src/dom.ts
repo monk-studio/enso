@@ -144,7 +144,7 @@ export const DomHost = Layer.mergeAll(Layer.succeed(Host, portable), Layer.succe
 // ---- Starting ----
 
 /** Runs a web app with its services. With a server, unexpected errors go there. There is no disk here as in a native app: a report that does not get through is lost */
-export const launch = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>, services: Layer.Layer<R, E2>, report?: { readonly abbey: string; readonly app: Report["app"] }) => {
+export const launch = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>, services: Layer.Layer<R, E2>, report?: { readonly server: string; readonly app: Report["app"] }) => {
   window.addEventListener("error", (event) => fault("callback", event.error ?? event.message))
   window.addEventListener("unhandledrejection", (event) => fault("callback", event.reason))
   if (report) {
@@ -156,7 +156,7 @@ export const launch = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>
         const body = JSON.stringify({ reports: waiting.slice(0, 50) })
         waiting = []
         // As plain text it needs no permission from the server first. Nobody is told if it fails: that would be the next fault
-        fetch(new URL("v1/faults", report.abbey), { method: "POST", body, mode: "no-cors", keepalive: true }).catch(() => {})
+        fetch(new URL("v1/faults", report.server), { method: "POST", body, mode: "no-cors", keepalive: true }).catch(() => {})
       }, 1000)
     })
   }
