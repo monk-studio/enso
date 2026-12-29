@@ -27,12 +27,12 @@ export const pane: Paned = make("pane")
 export interface Command { readonly title: string; readonly command: string; readonly key?: string; readonly front?: boolean; readonly through?: boolean }
 /** A menu in the menu bar; "-" is a separator. name does not change with the language; if it matches one the system already has (the app's name, "Edit", "Window"), the items go at the top of that one */
 export interface MenuBar { readonly name: string; readonly title: string; readonly items: ReadonlyArray<Command | "-"> }
-/** Window title bar, toolbar and menu bar */
+/** Window title bar, toolbar and menu bar. An app with nowhere to go back to, nothing to search and no actions leaves all of those out and has no toolbar */
 export const chrome = <P extends {
   title: Value<string>; subtitle?: Value<string>
-  canGoBack: Value<boolean>; canGoForward: Value<boolean>
-  onBack: Handler<void>; onForward: Handler<void>
-  query: Value<string>; hint?: Value<string>
+  canGoBack?: Value<boolean>; canGoForward?: Value<boolean>
+  onBack?: Handler<void>; onForward?: Handler<void>
+  query?: Value<string>; hint?: Value<string>
   actions?: Value<ReadonlyArray<ToolbarAction>>
   /** Keeps only the three window buttons, making room for content that fills the window */
   bare?: Value<boolean>
@@ -40,7 +40,7 @@ export const chrome = <P extends {
   /** Accent color: a system color such as "red", or "#RRGGBB"; it can change at any time */
   accent?: Value<string>
   /** A command from the menu bar; Esc is "escape". The window also carries out "find" (go to the search field) itself */
-  onSearch: Handler<string>; onCommand: Handler<string>
+  onSearch?: Handler<string>; onCommand: Handler<string>
   /** Context menu of the Dock icon */
   dock?: Menu
 }>({ dock, ...props }: P): Built<P> => make("chrome")({ ...props, menu: dock })

@@ -452,7 +452,7 @@ final class Chrome: NSView, Control, Lists, NSToolbarDelegate, NSSearchFieldDele
   private let buttons = NSSegmentedControl(images: [], trackingMode: .momentary, target: nil, action: nil)
   private let buttonsItem = NSToolbarItem(itemIdentifier: .init("actions"))
   private var actions: JSValue? { didSet { showActions() } }
-  func take(_ key: String, _ value: JSValue) -> Bool { if key != "actions" { return false }; actions = value; return true }
+  func take(_ key: String, _ value: JSValue) -> Bool { if key != "actions" { return false }; needToolbar(); actions = value; return true }
   private(set) var title = "", subtitle = ""
   var canGo: [Bool] { [0, 1].map(arrows.isEnabled(forSegment:)) }
 
@@ -469,15 +469,22 @@ final class Chrome: NSView, Control, Lists, NSToolbarDelegate, NSSearchFieldDele
     buttonsItem.view = buttons
     buttonsItem.label = Words.say("More")
     buttonsItem.hide(true)
+    Chrome.window?.toolbar = nil
+    Chrome.current = self
+  }
+  /// The toolbar comes with the first thing that goes in it
+  private func needToolbar() {
+    guard let window = Chrome.window, window.toolbar?.delegate !== self else { return }
     let toolbar = NSToolbar(identifier: "main")
     toolbar.delegate = self
     toolbar.displayMode = .iconOnly
-    Chrome.window?.toolbar = toolbar
-    Chrome.current = self
+    window.toolbar = toolbar
+    tidy()
   }
   required init?(coder: NSCoder) { fatalError() }
   func natural(_ maxWidth: CGFloat) -> CGSize { .zero }
   func set(_ key: String, _ value: Any) -> Bool {
+    if ["canGoBack", "canGoForward", "query"].contains(key) { needToolbar() }
     switch key {
     case "title": title = value as? String ?? ""; Chrome.window?.title = title
     case "subtitle": subtitle = value as? String ?? ""; Chrome.window?.subtitle = subtitle
