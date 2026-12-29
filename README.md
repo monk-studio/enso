@@ -1,5 +1,7 @@
 # Enso
 
+A UI framework built on signals and [Effect](https://effect.website): one TypeScript codebase, with native controls on macOS and iOS. It is at 0.1: it runs our own apps, and its API still changes without notice. The web has only the basic controls so far.
+
 | Package | What it is |
 | --- | --- |
 | [`packages/enso`](packages/enso) | The UI framework: one TypeScript codebase, with native controls on the web, macOS and iOS |
@@ -27,3 +29,7 @@ pnpm test:mac
 ```
 
 The last one builds real Mac apps and operates them, including one that crashes on purpose and one that was only just created.
+
+## License
+
+[MIT](LICENSE)

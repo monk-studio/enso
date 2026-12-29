@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "The server for all the apps: receives their error reports, and later sends out updates and counts usage. Runs on Cloudflare Workers",
   "private": true,
+  "license": "MIT",
   "repository": { "type": "git", "url": "git+ssh://git@github.com/monk-studio/enso.git", "directory": "packages/enso-server" },
   "type": "module",
   "scripts": {

@@ -3,6 +3,7 @@
   "version": "0.1.0",
   "description": "Starts a new app on Enso: web, macOS and iOS, with an Xcode project and tests",
   "private": true,
+  "license": "MIT",
   "repository": { "type": "git", "url": "git+ssh://git@github.com/monk-studio/enso.git", "directory": "packages/create-enso-app" },
   "type": "module",
   "bin": { "create-enso-app": "./index.js" },
