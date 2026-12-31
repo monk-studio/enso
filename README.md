@@ -1,3 +1,5 @@
+<img src="design/logo-3d/icon.png" width="128" height="128" alt="">
+
 # Enso
 
 A UI framework built on signals and [Effect](https://effect.website): one TypeScript codebase, with native controls on macOS and iOS. It is at 0.1: it runs our own apps, and its API still changes without notice. The web has only the basic controls so far.
