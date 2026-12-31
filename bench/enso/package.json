@@ -1,0 +1,7 @@
+{
+  "name": "bench-enso",
+  "private": true,
+  "type": "module",
+  "dependencies": { "@monk-studio/enso": "link:../../packages/enso", "effect": "^4.2.2" },
+  "devDependencies": { "vite": "^8.4.6" }
+}

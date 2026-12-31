@@ -32,7 +32,8 @@
     }
   ],
   // Has a lint config of its own, and is linted in a finished app by create-enso-app's tests
-  "ignorePatterns": ["packages/create-enso-app/template"],
+  // The settings of bench/react-native come from React Native, which is only there once that benchmark has been built
+  "ignorePatterns": ["packages/create-enso-app/template", "bench/react-native"],
   "env": {
     "builtin": true
   }
