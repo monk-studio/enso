@@ -3,7 +3,7 @@
 import { DatabaseSync as Sqlite } from "node:sqlite"
 import { Effect, Layer } from "effect"
 import { FetchHttp } from "./fetch-http"
-import { Bundled, type Cell, Cloud, Database, DatabaseFailure, Defaults, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Plain, type Product, Secrets, Shell, Shop, ShopFailure, type Sql, Storage } from "./system"
+import { Bundled, type Cell, Cloud, Database, DatabaseFailure, Defaults, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Plain, Secrets, Shell, type Sql, Storage } from "./system"
 
 /** Works in the background and answers later, never on the spot, just like the real one */
 const later = Effect.promise(() => new Promise<void>((done) => setImmediate(done)))
@@ -122,31 +122,10 @@ export class FakePictures {
   bytes = 2_500_000
   readonly layer = Layer.succeed(Pictures, { size: Effect.sync(() => this.bytes), clear: Effect.sync(() => { this.bytes = 0 }) })
 }
-/** A fake store: the most expensive item gets cancelled, the middle one fails, the rest succeed at once */
-export class FakeShop {
-  goods: ReadonlyArray<Product> = [["3", "Big Tip", 9.99], ["1", "Small Tip", 0.99], ["2", "Medium Tip", 4.99]].map(([n, name, amount]) =>
-    ({ id: `com.monk_studio.jellyfin_music.donation_${n}`, name: name as string, detail: `${name} for the developer`, price: `$${amount}`, amount: amount as number }))
-  readonly past: string[] = []
-  reviews = 0
-  private readonly heard = new Set<(id: string) => void>()
-  /** Bought elsewhere, arriving only now */
-  arrive(id: string) { this.past.push(id); for (const tell of [...this.heard]) tell(id) }
-  readonly layer = Layer.succeed(Shop, {
-    products: (ids) => Effect.delay(Effect.suspend(() => (this.goods.length ? Effect.succeed(this.goods.filter((g) => ids.includes(g.id))) : Effect.fail(new ShopFailure({ detail: "The store is closed" })))), 20),
-    buy: (id) => Effect.delay(Effect.suspend(() => {
-      if (id.endsWith("3")) return Effect.succeed("cancelled" as const)
-      if (id.endsWith("2")) return Effect.fail(new ShopFailure({ detail: "Card declined" }))
-      this.past.push(id)
-      return Effect.succeed("bought" as const)
-    }), 20),
-    listen: (tell) => { this.heard.add(tell); return () => this.heard.delete(tell) },
-    bought: Effect.sync(() => [...this.past]), review: () => { this.reviews++ },
-  })
-}
 
 /** A fake computer: what is on disk and whether the network is up are both visible, and they survive closing and reopening the app. bundled holds the text files that come with the app */
 export const computer = (bundled: Readonly<Record<string, string>> = {}) => {
   const defaults = new Map<string, Plain>(), cloud = new FakeCloud()
-  const disk = new Map<string, string>(), vault = new Map<string, string>(), databases = new Map<string, Sqlite>(), files = new Map<string, Uint8Array>(), network = new FakeNetwork(), shell = new FakeShell(), notifier = new FakeNotifier(), pictures = new FakePictures(), shop = new FakeShop()
-  return { disk, defaults, cloud, vault, databases, files, network, shell, notifier, pictures, shop, layer: Layer.mergeAll(Layer.succeed(Defaults, values(defaults)), cloud.layer, Layer.succeed(Bundled, { read: (file) => bundled[file] ?? null }), notifier.layer, pictures.layer, shop.layer, FetchHttp, Layer.succeed(Storage, inMemory(disk)), Layer.succeed(Secrets, inMemory(vault)), memoryDatabase(databases), memoryFiles(files), network.layer, shell.layer) }
+  const disk = new Map<string, string>(), vault = new Map<string, string>(), databases = new Map<string, Sqlite>(), files = new Map<string, Uint8Array>(), network = new FakeNetwork(), shell = new FakeShell(), notifier = new FakeNotifier(), pictures = new FakePictures()
+  return { disk, defaults, cloud, vault, databases, files, network, shell, notifier, pictures, layer: Layer.mergeAll(Layer.succeed(Defaults, values(defaults)), cloud.layer, Layer.succeed(Bundled, { read: (file) => bundled[file] ?? null }), notifier.layer, pictures.layer, FetchHttp, Layer.succeed(Storage, inMemory(disk)), Layer.succeed(Secrets, inMemory(vault)), memoryDatabase(databases), memoryFiles(files), network.layer, shell.layer) }
 }

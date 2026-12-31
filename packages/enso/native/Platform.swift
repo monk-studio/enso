@@ -29,7 +29,7 @@ var accentColor: PColor = {
   didSet {
     accents += 1
     func tint(_ view: PView) {
-      if let control = view as? Control {
+      if let control = control(view) {
         for (key, value) in control.flex.tints { _ = control.set(key, value) }
         #if os(macOS)
         (control as? Slider)?.trackFillColor = accentColor
@@ -70,7 +70,10 @@ extension Keeper {
 /// Its children live in this Box, which may be on screen somewhere else entirely
 protocol Wrapper: Control { var content: Box { get } }
 /// What a view holds, wherever that is drawn
-func inside(_ view: PView) -> [PView] { (view as? Keeper)?.kept ?? (view as? Wrapper)?.content.subviews ?? view.subviews }
+func inside(_ view: PView) -> [PView] {
+  let control = control(view)
+  return control?.keeping?.kept ?? control?.wrapping?.content.subviews ?? view.subviews
+}
 
 func platformColor(_ name: String) -> PColor {
   if name.contains("/") { // one for light mode and one for dark
@@ -117,6 +120,37 @@ protocol Control: PView {
   var flex: Flex { get }
   func set(_ key: String, _ value: Any) -> Bool
   func natural(_ maxWidth: CGFloat) -> CGSize
+  // What else it is. Written down here, because asking Swift with `as?` is slow the first time (see below)
+  var keeping: Keeper? { get }
+  var wrapping: Wrapper? { get }
+  var listing: Lists? { get }
+  /// Reaches every edge, and what is in it keeps clear of the status bar and the like by itself
+  var edged: Bool { get }
+}
+extension Control {
+  var keeping: Keeper? { nil }
+  var wrapping: Wrapper? { nil }
+  var listing: Lists? { nil }
+  var edged: Bool { false }
+}
+extension Keeper { var keeping: Keeper? { self } }
+extension Wrapper { var wrapping: Wrapper? { self } }
+extension Lists { var listing: Lists? { self } }
+
+/// The control this view is, if it is one. For every kind of view that `view as? Control` has not met yet, Swift goes through all types of the app and
+/// everything it links to; at launch that adds up. The bridge knows what it makes, and says so with `learn`
+func control(_ view: PView) -> Control? {
+  let kind = ObjectIdentifier(type(of: view))
+  if let known = kinds[kind] { return known(view) }
+  guard let control = view as? Control else { kinds[kind] = { _ in nil }; return nil }
+  learn(control)
+  return control
+}
+private var kinds: [ObjectIdentifier: (PView) -> Control?] = [:]
+func learn(_ control: Control) {
+  func way<C: Control>(_: C) -> (PView) -> Control? { { unsafeDowncast($0, to: C.self) } }
+  let kind = ObjectIdentifier(type(of: control))
+  if kinds[kind] == nil { kinds[kind] = way(control) }
 }
 
 final class Flex {
@@ -192,7 +226,12 @@ final class Hairline: PView, Control {
   private func place(_ scale: CGFloat) { line.frame = CGRect(x: 0, y: bounds.height - 1 / scale, width: bounds.width, height: 1 / scale) }
 }
 
-final class Label: PView, Lettered {
+#if os(macOS)
+typealias TextView = NSView
+#else
+typealias TextView = UILabel
+#endif
+final class Label: TextView, Lettered {
   let flex = Flex()
   private var content = "", size = defaultFontSize, weight = PFont.Weight.regular, color = "label", strike = false, lines = 0, mono = false, serif = false, centered = false
   /// How many leading characters are lit; without it, all of them
@@ -217,11 +256,19 @@ final class Label: PView, Lettered {
       lit = next
     default: return false
     }
-    draw()
+    if key != "text" { styled = false }
+    drawn = false
+    #if os(macOS)
+    needsLayout = true
+    #else
+    setNeedsLayout()
+    #endif
     return true
   }
-  func restyle() { draw() }
-  private var font: PFont {
+  func restyle() { (styled, drawn) = (false, false); draw() }
+  /// Whether it shows the text and the look it was given. Several are often set in a row, and drawing text costs something, so it waits until somebody needs to know its size or it is laid out
+  private var drawn = true, styled = false
+  private var face: PFont {
     let size = legible(size)
     if mono { return .monospacedSystemFont(ofSize: size, weight: weight) }
     if serif {
@@ -235,7 +282,20 @@ final class Label: PView, Lettered {
     return .monospacedDigitSystemFont(ofSize: size, weight: weight)
   }
   private func draw() {
-    var attributes: [NSAttributedString.Key: Any] = [.font: font, .foregroundColor: platformColor(color)]
+    if drawn && styled { return }
+    drawn = true
+    #if os(iOS)
+    // The plain kind, which nearly all text is, takes the system less work
+    if !strike, lit == nil {
+      if attributed { attributedText = nil; attributed = false; styled = false }
+      if !styled { (font, textColor, textAlignment, styled) = (face, platformColor(color), centered ? .center : .natural, true) }
+      text = content
+      return
+    }
+    attributed = true
+    #endif
+    styled = true
+    var attributes: [NSAttributedString.Key: Any] = [.font: face, .foregroundColor: platformColor(color)]
     if lines == 1 || centered {
       let paragraph = NSMutableParagraphStyle()
       if lines == 1 { paragraph.lineBreakMode = .byTruncatingTail }
@@ -243,9 +303,9 @@ final class Label: PView, Lettered {
       attributes[.paragraphStyle] = paragraph
     }
     if strike { attributes[.strikethroughStyle] = NSUnderlineStyle.single.rawValue }
-    let styled = NSMutableAttributedString(string: content, attributes: attributes)
-    if let lit, lit < styled.length { styled.addAttribute(.foregroundColor, value: platformColor(color).withAlphaComponent(0.4), range: NSRange(location: lit, length: styled.length - lit)) }
-    show(styled)
+    let whole = NSMutableAttributedString(string: content, attributes: attributes)
+    if let lit, lit < whole.length { whole.addAttribute(.foregroundColor, value: platformColor(color).withAlphaComponent(0.4), range: NSRange(location: lit, length: whole.length - lit)) }
+    show(whole)
   }
   /// The next drawing fades over from the old look
   private func fade() {
@@ -256,7 +316,7 @@ final class Label: PView, Lettered {
     field.wantsLayer = true
     field.layer?.add(change, forKey: "lit")
     #else
-    field.layer.add(change, forKey: "lit")
+    layer.add(change, forKey: "lit")
     #endif
   }
 
@@ -268,19 +328,16 @@ final class Label: PView, Lettered {
   private func pick(_ on: Bool) { field.isSelectable = on; field.allowsEditingTextAttributes = on } // without the latter, selecting would drop colors and fonts
   override func hitTest(_ point: NSPoint) -> NSView? { field.isSelectable ? super.hitTest(point) : nil } // text does not block clicks
   func natural(_ maxWidth: CGFloat) -> CGSize {
-    field.cell!.cellSize(forBounds: CGRect(x: 0, y: 0, width: maxWidth, height: .greatestFiniteMagnitude))
+    draw()
+    return field.cell!.cellSize(forBounds: CGRect(x: 0, y: 0, width: maxWidth, height: .greatestFiniteMagnitude))
   }
-  override func layout() { super.layout(); field.frame = bounds }
+  override func layout() { super.layout(); draw(); field.frame = bounds }
   #else
-  private let field = UILabel()
-  init() {
-    super.init(frame: .zero)
-    isUserInteractionEnabled = false // text does not block touches
-    field.numberOfLines = 0
-    addSubview(field)
-  }
-  private func show(_ s: NSAttributedString) { field.attributedText = s }
-  private func limit(_ n: Int) { field.numberOfLines = n }
+  /// It shows text in more than one look, or struck through
+  private var attributed = false
+  init() { super.init(frame: .zero); numberOfLines = 0 }
+  private func show(_ s: NSAttributedString) { attributedText = s }
+  private func limit(_ n: Int) { numberOfLines = n }
   /// Touching and holding offers to copy it, all of it
   private func pick(_ on: Bool) {
     isUserInteractionEnabled = on
@@ -295,10 +352,11 @@ final class Label: PView, Lettered {
     @objc private func held() { if state == .began { act(location(in: view)) } }
   }
   func natural(_ maxWidth: CGFloat) -> CGSize {
-    let size = field.sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
+    draw()
+    let size = sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
     return CGSize(width: min(size.width, maxWidth), height: size.height)
   }
-  override func layoutSubviews() { super.layoutSubviews(); field.frame = bounds }
+  override func layoutSubviews() { draw(); super.layoutSubviews() }
   #endif
   required init?(coder: NSCoder) { fatalError() }
 }
@@ -588,7 +646,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
   private(set) var revealed: String?
   func revealTarget() {
     func search(_ view: NSView) -> NSView? {
-      if (view as? Control)?.flex.id == target { return view }
+      if control(view)?.flex.id == target { return view }
       for child in view.subviews { if let found = search(child) { return found } }
       return nil
     }

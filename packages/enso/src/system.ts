@@ -128,24 +128,6 @@ export class Pictures extends Context.Service<Pictures, {
   readonly clear: Effect.Effect<void>
 }>()("enso/Pictures") {}
 
-// ---- App Store ----
-
-/** price is already written for the user's region; amount is only for sorting */
-export interface Product { readonly id: string; readonly name: string; readonly detail: string; readonly price: string; readonly amount: number }
-/** later: someone else still has to approve it */
-export type Purchase = "bought" | "cancelled" | "later"
-export class ShopFailure extends Data.TaggedError("ShopFailure")<{ readonly detail: string }> {}
-export class Shop extends Context.Service<Shop, {
-  readonly products: (ids: ReadonlyArray<string>) => Effect.Effect<ReadonlyArray<Product>, ShopFailure>
-  readonly buy: (id: string) => Effect.Effect<Purchase, ShopFailure>
-  /** Reports purchases that were waiting for approval, or never finished, once they go through */
-  readonly listen: (heard: (id: string) => void) => () => void
-  /** What was bought before */
-  readonly bought: Effect.Effect<ReadonlyArray<string>>
-  /** Asks the system to ask the user for a rating; whether it does is up to the system */
-  readonly review: () => void
-}>()("enso/Shop") {}
-
 export const inMemory = (from: Map<string, string> = new Map()): KeyValue => ({
   load: (key) => from.get(key) ?? null,
   save: (key, value) => { if (value === null) from.delete(key); else from.set(key, value) },

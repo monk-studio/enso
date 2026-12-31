@@ -51,7 +51,7 @@ enum TextScale {
     return true
   }
   static func redraw(_ view: UIView) {
-    if let control = view as? Control { control.flex.dirty = true; control.flex.measured.removeAll(); (control as? Lettered)?.restyle() }
+    if let control = control(view) { control.flex.dirty = true; control.flex.measured.removeAll(); (control as? Lettered)?.restyle() }
     inside(view).forEach(redraw)
     root(of: view)?.invalidate()
   }
@@ -305,7 +305,7 @@ final class Scroll: UIScrollView, Control, Wrapper, UIScrollViewDelegate {
   private(set) var revealed: String?
   func revealTarget() {
     func search(_ view: UIView) -> UIView? {
-      if (view as? Control)?.flex.id == target { return view }
+      if control(view)?.flex.id == target { return view }
       for child in view.subviews { if let found = search(child) { return found } }
       return nil
     }

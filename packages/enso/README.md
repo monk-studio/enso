@@ -28,7 +28,7 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | `…/kit` | Controls macOS and iOS share: long lists, menus, sliders, sheets, images and more; `custom` plugs in an app's own |
 | `…/mac` | `…/kit`, and what only macOS has: the toolbar, windows, the menu bar, a sidebar, two parts with a line to drag in between, an input of several lines |
 | `…/phone` | `…/kit`, and what only iOS has: tabs, pages, a drawer that stays, cards, the bar above the tabs, alerts |
-| `…/system` | Interfaces to the system: network, storage, UserDefaults, iCloud's key-value store, files in the app, keychain, database, files, links, sharing, notifications, in-app purchases |
+| `…/system` | Interfaces to the system: network, storage, UserDefaults, iCloud's key-value store, files in the app, keychain, database, files, links, sharing, notifications |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
 | `…/faults` | What a report of an unexpected error looks like |
 | `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
@@ -54,6 +54,8 @@ EnsoApp(size: CGSize(width: 480, height: 560)).run()
 `edgeToEdge: true` takes the content up to the top of a Mac window, behind its buttons, for one with a `sidebar`; `example/window.ts` is one.
 
 `controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with the system's own sidebar in it, starts a `Bridge` itself, as Finer Mac does.
+
+Purchases and asking for a rating are not in Enso, so an app that wants them adds them with `extend:`. Whatever an app links to is loaded at every launch, and StoreKit is large: in the simulator it takes 1.4 seconds.
 
 When a Mac app quits, every Scope is closed first. An iOS app in the background can be ended without a word, and then no Scope is: save whatever has to survive in `Shell.resting`, which runs each time the app leaves the screen. The simulated computer in `…/testing-system` leaves the screen with `shell.rest()`.
 

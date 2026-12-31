@@ -19,22 +19,32 @@ private func cast<T>(_ value: Any) throws -> T {
 }
 
 /// Takes a list of things with functions in them, which only make sense as the JS values they are
-protocol Lists { func take(_ key: String, _ value: JSValue) -> Bool }
+protocol Lists: Control { func take(_ key: String, _ value: JSValue) -> Bool }
 
 /// What a function called from JS returns when there is nothing: a nil would arrive as undefined, and native.ts promises null
 private func orNull(_ value: Any?) -> Any { value ?? NSNull() }
 
+/// What JS holds on to: a control, or one of the roots. It can exist before the control does (see startAhead)
+private final class Node: NSObject {
+  fileprivate(set) var view: PView?, control: Control?
+  fileprivate func hold(_ control: Control) { (view, self.control) = (control, control) }
+  /// Without `as?` on an Any, which first tries everything else the value could be turned into
+  static func of(_ value: JSValue) -> Node? { (value.toObject() as AnyObject?) as? Node }
+}
+
 final class Bridge {
-  let root = Root()
+  private(set) lazy var root = Root()
   /// Optional second root, for the sidebar
-  let sidebar = Root()
+  private(set) lazy var sidebar = Root()
   /// Optional third root, in front of everything
-  let front = Root()
-  private let context = JSContext()!
+  private(set) lazy var front = Root()
+  /// Made on the main thread, because that is where it cleans up its memory now and then
+  private let machine = JSVirtualMachine()!
+  private lazy var context = JSContext(virtualMachine: machine)!
   private var timers: [Int: Timer] = [:]
   private var nextTimer = 0
-  private let web = Web()
-  private let path = NetworkWatch()
+  private lazy var web = Web()
+  private lazy var path = NetworkWatch()
   private var quitting: JSValue?
   /// Controls the app adds itself: type name → how to make one
   var controls: [String: () -> Control] = [:] { didSet { Bridge.controls = controls } }
@@ -43,13 +53,98 @@ final class Bridge {
 
   init() { Faults.start() }
 
+  private typealias Named = (name: String, block: Any)
   /// extend: lets the app add a few functions of its own for JS
   func start(script: URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) throws {
+    let code = try read(script)
+    prepare(own: named(extend), device: Bridge.about())
+    fillRoots()
+    context.evaluateScript(code, withSourceURL: script)
+    starting = false
+  }
+  private func read(_ script: URL) throws -> String {
+    let code = try Data(contentsOf: script)
+    Faults.running(code)
+    return String(decoding: code, as: UTF8.self)
+  }
+  private func named(_ extend: (_ expose: (String, Any) -> Void) -> Void) -> [Named] {
+    var own: [Named] = []
+    extend { own.append(($0, $1)) }
+    return own
+  }
+  private let roots = (Node(), Node(), Node())
+  private func fillRoots() { (roots.0.view, roots.1.view, roots.2.view) = (root, sidebar, front) }
+  private func expose(_ all: [Named], on native: JSValue) { for (name, block) in all { native.setObject(block, forKeyedSubscript: name as NSString) } }
+  private var starting = true
+
+  #if os(iOS)
+  // MARK: Starting ahead
+  // The system needs the main thread for a while before there is a window. JS runs meanwhile, on a thread of its own. What it asks for
+  // that belongs to the main thread waits in src/ahead.ts until `arrive`; from then on everything is on the main thread, as usual.
+  // That thread must never wait for the main one: it holds JavaScriptCore's lock while it is in Swift too, so the two could wait for each other for good.
+
+  private let through = DispatchSemaphore(value: 0)
+  private var arrived: JSValue?
+
+  /// Even finding the script takes a few milliseconds, so that is done over there as well
+  func startAhead(script: @escaping () -> URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) {
+    let own = named(extend)
+    if !Bridge.opened { late = { [unowned self] in try! start(script: script()) { expose in own.forEach { expose($0.name, $0.block) } } }; return }
+    let device = Bridge.about()
+    let thread = Thread { [self] in
+      let script = script(), code = try! read(script)
+      let onWindow: @convention(block) (JSValue) -> Void = { [unowned self] in arrived = $0 }
+      prepare(own: own, device: device, more: [("own", own.map(\.name)), ("onWindow", onWindow)])
+      context.evaluateScript(code, withSourceURL: script)
+      through.signal()
+      Bridge.warmText()
+    }
+    thread.qualityOfService = .userInteractive
+    thread.stackSize = 4 << 20 // threads get much less than the main one
+    thread.start()
+  }
+  /// Starts JS once there is a window, if it was too early for that before
+  private var late: (() -> Void)?
+  /// Whether somebody has opened the app. iOS also starts one just to have it ready. By the time it is opened, what JS has read could be hours old;
+  /// and after a restart of the phone, nothing the app has stored can be read until it has been unlocked once, so JS would find the user signed out
+  private static var opened: Bool {
+    let env = ProcessInfo.processInfo.environment
+    #if DRIVER
+    if env["UNOPENED"] == "1" { return false } // with the system's own word for it UIKit would wait as well
+    #endif
+    if env["ActivePrewarm"] == "1" { return false }
+    let file = open(Disk.shared.folder.appendingPathComponent(".unlocked").path, O_RDONLY | O_CREAT, 0o600) // protected like everything else there
+    if file >= 0 { close(file) }
+    return file >= 0
+  }
+  /// The first text an app draws makes the system load fonts, and whatever turns one kind of color into another. The main thread is usually
+  /// still busy when JS is through, so that is done here meanwhile. UIKit allows drawing like this on any thread
+  private static func warmText() {
+    let space = CGColorSpace(name: CGColorSpace.extendedSRGB)!, info = CGImageAlphaInfo.premultipliedLast.rawValue | CGBitmapInfo.floatComponents.rawValue | CGBitmapInfo.byteOrder16Little.rawValue
+    guard let context = CGContext(data: nil, width: 64, height: 32, bitsPerComponent: 16, bytesPerRow: 0, space: space, bitmapInfo: info) else { return }
+    UIGraphicsPushContext(context)
+    defer { UIGraphicsPopContext() }
+    for weight in [UIFont.Weight.regular, .semibold] {
+      let color = UIColor(displayP3Red: 0.2, green: 0.4, blue: 0.6, alpha: 1)
+      let text = NSAttributedString(string: "Aa 0", attributes: [.font: UIFont.monospacedDigitSystemFont(ofSize: defaultFontSize, weight: weight), .foregroundColor: color])
+      text.draw(with: CGRect(origin: .zero, size: text.size()), options: .usesLineFragmentOrigin, context: nil)
+    }
+  }
+  /// There is a window. JS may still need a moment
+  func arrive() {
+    if let late { self.late = nil; return late() }
+    through.wait()
+    fillRoots()
+    arrived?.call(withArguments: [])
+    (starting, arrived) = (false, nil)
+  }
+  #endif
+
+  /// Everything JS can call, as `__native`. Touches nothing that belongs to the main thread
+  private func prepare(own: [Named], device: [String: String], more: [Named] = []) {
     context.isInspectable = true // Safari's Develop menu can connect for debugging
-    var starting = true
-    defer { starting = false }
     // Whatever JS throws while Swift is calling it ends up here
-    context.exceptionHandler = { context, error in
+    context.exceptionHandler = { [unowned self] context, error in
       guard let context, let error else { return }
       let kind = starting ? "start" : "callback"
       if let report = context.objectForKeyedSubscript("__fault"), report.isObject { report.call(withArguments: [kind, error]); return }
@@ -60,11 +155,8 @@ final class Bridge {
     func expose(_ name: String, _ block: Any) { native.setObject(block, forKeyedSubscript: name as NSString) }
 
     expose("platform", platformName)
-    expose("root", root)
-    expose("sidebar", sidebar)
-    expose("front", front)
 
-    let create: @convention(block) (String) -> PView = { [unowned self] type in
+    let make = { [unowned self] (node: Node, type: String) in
       let view: Control
       switch type {
       case "column": view = Box(.column)
@@ -90,21 +182,26 @@ final class Bridge {
         view = made ?? Box(.column) // an empty place, so the rest can go on
       }
       view.flex.type = type
-      return view
+      learn(view)
+      node.hold(view)
     }
+    let create: @convention(block) (String) -> Node = { type in let node = Node(); make(node, type); return node }
+    let blank: @convention(block) () -> Node = { Node() }
+    let makeLater: @convention(block) (JSValue, String) -> Void = { node, type in Node.of(node).map { make($0, type) } }
+    expose("blank", blank); expose("make", makeLater)
     let set: @convention(block) (JSValue, String, JSValue) -> Void = { [unowned self] node, key, value in
-      guard let view = node.toObject() as? Control else { return Faults.note("NotAControl", "set \(key) on something that is no control") }
+      guard let view = Node.of(node)?.control else { return Faults.note("NotAControl", "set \(key) on something that is no control") }
       do { if try apply(view, key, value) { mark(view); view.flex.keeper?.changed() } } catch {
         let why = (error as? Mismatch).map { "expected \($0.wanted), got \($0.got)" } ?? "\(type(of: error))"
         Faults.note("WrongType", why, on: view, key)
       }
     }
     let insert: @convention(block) (JSValue, JSValue, JSValue) -> Void = { parent, child, before in
-      guard let target = parent.toObject() as? PView, let view = child.toObject() as? PView else { return Faults.note("NotAControl", "insert with something that is no control") }
-      if let keeper = target as? Keeper, let control = view as? Control { return keeper.keep(control, before: before.toObject() as? PView) }
-      let container = (target as? Wrapper)?.content ?? target
+      guard let above = Node.of(parent), let target = above.view, let node = Node.of(child), let view = node.view else { return Faults.note("NotAControl", "insert with something that is no control") }
+      if let keeper = above.control?.keeping, let control = node.control { return keeper.keep(control, before: Node.of(before)?.view) }
+      let container = above.control?.wrapping?.content ?? target
       if let box = view as? Box, !box.flex.transition.isEmpty, box.superview == nil, container.window != nil { box.flex.entering = true }
-      if let anchor = before.toObject() as? PView {
+      if let anchor = Node.of(before)?.view {
         #if os(macOS)
         container.addSubview(view, positioned: .below, relativeTo: anchor)
         #else
@@ -116,10 +213,10 @@ final class Bridge {
       mark(container)
     }
     let remove: @convention(block) (JSValue) -> Void = { [unowned self] node in
-      guard let view = node.toObject() as? PView else { return Faults.note("NotAControl", "remove something that is no control") }
+      guard let node = Node.of(node), let view = node.view else { return Faults.note("NotAControl", "remove something that is no control") }
       let parent = view.superview
       release(view)
-      if let control = view as? Control, let keeper = control.flex.keeper { return keeper.drop(control) }
+      if let control = node.control, let keeper = control.flex.keeper { return keeper.drop(control) }
       if let box = view as? Box, !box.flex.transition.isEmpty, seen(box) { box.leave() } else { view.removeFromSuperview() }
       if let parent { mark(parent) }
     }
@@ -162,16 +259,7 @@ final class Bridge {
     let networkListen: @convention(block) (JSValue) -> Void = { [unowned self] heard in
       path.heard = heard.isNull ? nil : { heard.call(withArguments: [$0, $1]) }
     }
-    let about: @convention(block) () -> [String: String] = {
-      let info = Bundle.main.infoDictionary ?? [:], v = ProcessInfo.processInfo.operatingSystemVersion
-      #if os(macOS)
-      let device = Foundation.Host.current().localizedName ?? "Mac", name = "macOS"
-      #else
-      let device = UIDevice.current.name, name = "iOS"
-      #endif
-      return ["device": device, "version": info["CFBundleShortVersionString"] as? String ?? "0", "build": info["CFBundleVersion"] as? String ?? "0",
-              "system": "\(name) \(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")]
-    }
+    let about: @convention(block) () -> [String: String] = { device }
     let words: @convention(block) () -> [String] = { [Words.language, Words.file] }
     let copy: @convention(block) (String) -> Void = { Outside.copy($0) }
     let openUrl: @convention(block) (String) -> Void = { URL(string: $0).map(Outside.open) }
@@ -188,11 +276,6 @@ final class Bridge {
     let notify: @convention(block) (String, String, String) -> Void = { Notes.shared.show($0, $1, $2) }
     let picturesSize: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.size { done.call(withArguments: [$0]) } }
     let picturesClear: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.clear { done.call(withArguments: []) } }
-    let shopProducts: @convention(block) ([String], JSValue) -> Void = { ids, done in Till.shared.products(ids) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) } }
-    let shopBuy: @convention(block) (String, JSValue) -> Void = { id, done in Till.shared.buy(id) { done.call(withArguments: [$0 as Any? ?? NSNull(), $1]) } }
-    let shopBought: @convention(block) (JSValue) -> Void = { done in Till.shared.bought { done.call(withArguments: [$0]) } }
-    let shopListen: @convention(block) (JSValue) -> Void = { heard in Till.shared.listen { heard.call(withArguments: [$0]) } }
-    let shopReview: @convention(block) () -> Void = { Till.shared.review() }
     let onQuit: @convention(block) (JSValue) -> Void = { [unowned self] in quitting = $0 }
     #if os(iOS)
     let onRest: @convention(block) (JSValue) -> Void = { [unowned self] in resting = $0 }
@@ -212,16 +295,21 @@ final class Bridge {
     expose("share", share); expose("onLink", onLink); expose("resource", resource)
     expose("loadKept", loadKept); expose("saveKept", saveKept); expose("listenCloud", listenCloud)
     expose("notifyAllowed", notifyAllowed); expose("notify", notify); expose("picturesSize", picturesSize); expose("picturesClear", picturesClear)
-    expose("shopProducts", shopProducts); expose("shopBuy", shopBuy); expose("shopBought", shopBought); expose("shopListen", shopListen); expose("shopReview", shopReview)
     expose("fileSize", fileSize); expose("fileUrl", fileUrl); expose("networkListen", networkListen)
     let report: @convention(block) (String) -> Void = { Faults.report($0) }
     expose("report", report)
-    extend(expose)
-
+    self.expose([("root", roots.0), ("sidebar", roots.1), ("front", roots.2)] + own + more, on: native)
     context.setObject(native, forKeyedSubscript: "__native" as NSString)
-    let code = try Data(contentsOf: script)
-    Faults.running(code)
-    context.evaluateScript(String(decoding: code, as: UTF8.self), withSourceURL: script)
+  }
+  private static func about() -> [String: String] {
+    let info = Bundle.main.infoDictionary ?? [:], v = ProcessInfo.processInfo.operatingSystemVersion
+    #if os(macOS)
+    let device = Foundation.Host.current().localizedName ?? "Mac", name = "macOS"
+    #else
+    let device = UIDevice.current.name, name = "iOS"
+    #endif
+    return ["device": device, "version": info["CFBundleShortVersionString"] as? String ?? "0", "build": info["CFBundleVersion"] as? String ?? "0",
+            "system": "\(name) \(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")]
   }
 
   /// Lets JS wrap up before quitting (closing every Scope), waiting only so long.
@@ -256,7 +344,7 @@ final class Bridge {
     }
     if key == "menu" { flex.menu = value; return false }
     if key == "swipe" { flex.swipe = value; return false }
-    if let list = view as? Lists, list.take(key, value) { return false }
+    if let list = view.listing, list.take(key, value) { return false }
     let raw: Any = value.isBoolean ? value.toBool() : value.toObject() as Any
     switch key {
     case "gap": flex.gap = number(raw)
@@ -299,14 +387,14 @@ final class Bridge {
   /// The control with this identifier that is on screen
   private func find(_ id: String) -> PView? {
     func look(_ view: PView) -> PView? {
-      if (view as? Control)?.flex.id == id, seen(view) { return view }
+      if control(view)?.flex.id == id, seen(view) { return view }
       for child in inside(view) { if let found = look(child) { return found } }
       return nil
     }
     return [front, root, sidebar].lazy.compactMap(look).first
   }
   private func release(_ view: PView) {
-    if let flex = (view as? Control)?.flex { flex.handlers = [:]; flex.menu = nil; flex.swipe = nil }
+    if let flex = control(view)?.flex { flex.handlers = [:]; flex.menu = nil; flex.swipe = nil }
     inside(view).forEach(release)
     #if os(iOS)
     (view as? Cover)?.close()

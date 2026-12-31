@@ -17,7 +17,8 @@ struct EnsoApp {
   var server: URL?
   /// Controls the app adds itself, for custom("name") in TypeScript: type name → how to make one
   var controls: [String: () -> Control] = [:]
-  /// Functions the app adds itself for JS
+  /// Functions the app adds itself for JS. On iOS, JS starts before there is a window, on a thread of its own, and those it calls while it starts run there:
+  /// whatever belongs to the main thread they have to hand over themselves, with DispatchQueue.main.async or a Task { @MainActor in }
   var extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }
   /// For tests on the real app: name → reads what is really the case right now
   var facts: [String: () -> Any] = [:]
@@ -36,15 +37,22 @@ struct EnsoApp {
     app.mainMenu = EnsoApp.mainMenu()
     withExtendedLifetime(delegate) { app.run() }
     #else
+    SceneDelegate.bridge.controls = controls
+    SceneDelegate.bridge.startAhead(script: { script }, extend: extend)
     _ = UIApplicationMain(CommandLine.argc, CommandLine.unsafeArgv, nil, NSStringFromClass(PhoneDelegate.self))
     #endif
   }
 
-  fileprivate func start(_ bridge: Bridge) {
+  private var script: URL {
     guard let script = Bundle.main.url(forResource: "app", withExtension: "js") else { fatalError("app.js is not in the app: the step that bundles the TypeScript has not run") }
+    return script
+  }
+  #if os(macOS)
+  fileprivate func start(_ bridge: Bridge) {
     bridge.controls = controls
     try! bridge.start(script: script, extend: extend)
   }
+  #endif
 }
 
 // Inside EnsoApp, so that none of these names is taken away from the app
@@ -152,7 +160,7 @@ extension EnsoApp {
   fileprivate final class SceneDelegate: UIResponder, UIWindowSceneDelegate {
     var window: UIWindow?
     /// Belongs to the app rather than to the scene: iOS takes a scene away when it needs the memory, and what plays in the background has to go on
-    private static let bridge = Bridge()
+    static let bridge = Bridge()
     private static var started = false
     private var bridge: Bridge { SceneDelegate.bridge }
     #if DRIVER
@@ -169,7 +177,7 @@ extension EnsoApp {
       if SceneDelegate.started { return }
       SceneDelegate.started = true
       Keyboard.start()
-      EnsoApp.running.start(bridge)
+      bridge.arrive()
       #if DRIVER
       SceneDelegate.driver = Driver(window, EnsoApp.running.facts)
       SceneDelegate.driver!.start()

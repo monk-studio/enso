@@ -7,11 +7,12 @@ import { systemDemo } from "./system"
 
 const app = process.env.APP
 
-test("what is not there is null", async () => {
-  const ui = app ? await appDriver(app, { DEMO: "system" }) : await memoryDriver([systemDemo], computer().layer)
+// iOS sometimes starts an app long before anybody opens it. Then JS waits for the window
+test.each(app ? ["0", "1"] : ["0"])("what is not there is null, and the app's own function answers (started unopened: %s)", async (UNOPENED) => {
+  const ui = app ? await appDriver(app, { DEMO: "system", UNOPENED }) : await memoryDriver([systemDemo("OWN")], computer().layer)
   const tree = await until(ui, "the answers", (t) => !!findNode(t, "something"))
   for (const name of ["storage", "secrets", "defaults", "cloud", "bundled"]) expect(findNode(tree, name)!.text).toBe(`${name}: null`)
   expect(findNode(tree, "something")!.text).toBe('something: "kept"')
-  await ui.press("review")
+  expect(findNode(tree, "own")!.text).toBe("OWN")
   await ui.close()
 }, 30_000)

@@ -6,6 +6,7 @@ import UIKit
 
 /// Fills the whole screen, under the status bar and all: what is in it keeps clear of those by itself
 protocol Edged: Control {}
+extension Edged { var edged: Bool { true } }
 
 /// The system's view controller around a piece of UI
 class Holder: UIViewController {

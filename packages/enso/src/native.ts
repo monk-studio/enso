@@ -9,7 +9,7 @@ import { Kit } from "./kit"
 import { Mac } from "./mac"
 import { Phone } from "./phone"
 import { Host, type HostOps } from "./render"
-import { Bundled, Cloud, Database, DatabaseFailure, Defaults, Files, Http, HttpFailure, Network, Notifier, Pictures, type Plain, type Purchase, Secrets, Shell, Shop, ShopFailure, Storage } from "./system"
+import { Bundled, Cloud, Database, DatabaseFailure, Defaults, Files, Http, HttpFailure, Network, Notifier, Pictures, type Plain, Secrets, Shell, Storage } from "./system"
 
 interface Bridge {
   readonly platform: string
@@ -56,12 +56,6 @@ interface Bridge {
   notify(title: string, subtitle: string, image: string): void
   picturesSize(done: (bytes: number) => void): void
   picturesClear(done: () => void): void
-  /** The answer is JSON; failure is done(null, reason) */
-  shopProducts(ids: ReadonlyArray<string>, done: (products: string | null, why: string) => void): void
-  shopBuy(id: string, done: (what: Purchase | null, why: string) => void): void
-  shopBought(done: (ids: ReadonlyArray<string>) => void): void
-  shopListen(heard: (id: string) => void): void
-  shopReview(): void
   /** One fault, as JSON. Swift adds what it happened in, keeps it on disk and sends it */
   report(fault: string): void
   /** The app is about to quit; call done when everything is wrapped up */
@@ -147,19 +141,5 @@ export const NativeSystem = Layer.mergeAll(
   }),
   Layer.succeed(Notifier, { allowed: wait<boolean>((done) => bridge.notifyAllowed(done)), show: ({ title, subtitle, image = "" }) => bridge.notify(title, subtitle, image) }),
   Layer.succeed(Pictures, { size: wait<number>((done) => bridge.picturesSize(done)), clear: wait<void>((done) => bridge.picturesClear(done)) }),
-  Layer.sync(Shop, () => {
-    const heard = new Set<(id: string) => void>()
-    let listening = false
-    return {
-      products: (ids) => Effect.callback((resume) => bridge.shopProducts(ids, (all, why) => resume(all === null ? Effect.fail(new ShopFailure({ detail: why })) : Effect.succeed(JSON.parse(all))))),
-      buy: (id) => Effect.callback((resume) => bridge.shopBuy(id, (what, why) => resume(what === null ? Effect.fail(new ShopFailure({ detail: why })) : Effect.succeed(what)))),
-      listen: (tell) => {
-        heard.add(tell)
-        if (!listening) { listening = true; bridge.shopListen((id) => { for (const one of [...heard]) one(id) }) }
-        return () => { heard.delete(tell) }
-      },
-      bought: wait<ReadonlyArray<string>>((done) => bridge.shopBought(done)), review: () => bridge.shopReview(),
-    }
-  }),
   Layer.succeed(Network, { listen: (heard) => { bridge.networkListen((on, via) => heard({ on, via })); return () => bridge.networkListen(null) } }),
 )

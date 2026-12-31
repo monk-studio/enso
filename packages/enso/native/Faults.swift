@@ -24,10 +24,10 @@ enum Faults {
     guard !started else { return }
     started = true
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    let crashes = files("crash"), halves = files { $0 != "crash" && $0 != "json" } // the app died while writing them
     queue.async {
-      halves.forEach { try? FileManager.default.removeItem(at: $0) }
-      crashes.forEach(pickUp)
+      // What earlier runs left. This one's own crash file only comes into being when it dies
+      let left = files { $0 != "json" }.filter { $0.deletingPathExtension().lastPathComponent != run }
+      for file in left { if file.pathExtension == "crash" { pickUp(file) } else { try? FileManager.default.removeItem(at: file) } } // the app died while writing the others
     }
     Crash.watch(folder.appendingPathComponent("\(run).crash").path)
     Crash.describe(context)
@@ -42,8 +42,10 @@ enum Faults {
 
   // MARK: What it happened in
 
-  /// The same for the whole run; the script is known a little later than the rest
-  private static var context: [String: Any] = {
+  /// The same for the whole run; the script is known a little later than the rest, and on iOS from another thread
+  private static var context: [String: Any] { lock.withLock { known } }
+  private static let lock = NSLock()
+  private static var known: [String: Any] = {
     let info = Bundle.main.infoDictionary ?? [:], v = ProcessInfo.processInfo.operatingSystemVersion
     #if os(macOS)
     let name = "macOS", key = "hw.model"
@@ -63,9 +65,12 @@ enum Faults {
   }()
   /// Which script is running, so its stack can be matched to the right source map
   static func running(_ script: Data) {
-    var app = context["app"] as? [String: Any] ?? [:]
-    app["script"] = SHA256.hash(data: script).prefix(6).map { String(format: "%02x", $0) }.joined()
-    context["app"] = app
+    let hash = SHA256.hash(data: script).prefix(6).map { String(format: "%02x", $0) }.joined()
+    lock.withLock {
+      var app = known["app"] as? [String: Any] ?? [:]
+      app["script"] = hash
+      known["app"] = app
+    }
     Crash.describe(context)
   }
 

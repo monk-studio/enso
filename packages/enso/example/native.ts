@@ -16,6 +16,6 @@ const NativeStorage = Layer.succeed(Storage, {
 const demo = bridge.env("DEMO")
 if (demo === "phone") launch(mount(phoneDemo(), bridge.root), PhoneHost)
 else if (demo === "drawer") launch(mount(drawerDemo, bridge.root), Layer.merge(PhoneHost, NativeSystem))
-else if (demo === "system") launch(mount(systemDemo, bridge.root), Layer.merge(NativeHost, NativeSystem))
+else if (demo === "system") launch(mount(systemDemo((globalThis as unknown as { readonly __native: { readonly upper: (text: string) => string } }).__native.upper("own")), bridge.root), Layer.merge(NativeHost, NativeSystem))
 else if (demo === "window") launch(mount(windowDemo, bridge.root), MacHost)
 else launch(mount(App, bridge.root), Layer.merge(NativeHost, NativeStorage))

@@ -103,7 +103,7 @@ final class Box: Surface, Control {
   #endif
   /// What activating it does: by one click, or by two. Screen readers and the keyboard make no difference between them, and neither does a finger
   var act: ((Any) -> Void)? { off ? nil : flex.handlers["onPress"] ?? flex.handlers["onDoublePress"] }
-  private var items: [Control] { subviews.compactMap { ($0 as? Control).flatMap { $0.flex.visible && !$0.flex.detached && !$0.flex.leaving ? $0 : nil } } }
+  private var items: [Control] { subviews.compactMap { control($0).flatMap { $0.flex.visible && !$0.flex.detached && !$0.flex.leaving ? $0 : nil } } }
   private func gaps(_ n: Int) -> CGFloat { flex.gap * CGFloat(max(0, n - 1)) }
 
   /// Width of each child in a row: fixed widths first, then the remaining space by grow; if there is not enough, the ones with shrink give way.
@@ -388,7 +388,7 @@ func settle(_ view: Control) {
     scroll.revealTarget()
     return
   }
-  if let wrapper = view as? Wrapper {
+  if let wrapper = view.wrapping {
     if wrapper.content.frame != wrapper.bounds { wrapper.content.frame = wrapper.bounds }
     wrapper.content.place()
   }
@@ -398,8 +398,8 @@ func settle(_ view: Control) {
 func mark(_ view: PView) {
   var at: PView? = view
   while let v = at {
-    if let flex = (v as? Control)?.flex { flex.dirty = true; flex.measured.removeAll(keepingCapacity: true) }
     if let root = v as? Root { return root.invalidate() }
+    if let flex = control(v)?.flex { flex.dirty = true; flex.measured.removeAll(keepingCapacity: true) }
     at = v.superview
   }
 }
@@ -446,7 +446,7 @@ final class Root: Surface {
     for _ in 0..<4 {
       again = false
       fit()
-      for case let view as Control in subviews {
+      for view in subviews.lazy.compactMap(control) {
         let room = room(for: view)
         if view.frame != room { view.frame = room }
         settle(view)
@@ -511,8 +511,8 @@ final class Root: Surface {
   var safe = false
   private func room(for view: Control) -> CGRect {
     // The sides are kept clear in any case: a sidebar floats there, and in landscape the camera is there
-    let inset = safeAreaInsets, all = safe && !(view is Edged)
-    if view is Edged { return bounds }
+    let inset = safeAreaInsets, all = safe
+    if view.edged { return bounds }
     let side = bare ? sides : inset
     return bounds.inset(by: UIEdgeInsets(top: all ? inset.top : 0, left: side.left, bottom: all ? max(inset.bottom, Keyboard.over(self)) : 0, right: side.right))
   }
@@ -528,7 +528,7 @@ final class Root: Surface {
   /// What the system covers changed, and everything that keeps clear of it has to be laid out again
   func stale() {
     func dirty(_ view: PView) {
-      if let control = view as? Control, !(view is Keeper) { control.flex.dirty = true; control.subviews.forEach(dirty) }
+      if let control = control(view), control.keeping == nil { control.flex.dirty = true; control.subviews.forEach(dirty) }
     }
     subviews.forEach(dirty)
     invalidate()

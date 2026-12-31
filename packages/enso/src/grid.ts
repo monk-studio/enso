@@ -18,8 +18,8 @@ export interface Grid {
   readonly cellHeight: number
   readonly contentHeight: number
   readonly rect: (index: number) => { readonly x: number; readonly y: number }
-  /** The cells [start, end) that need to exist. Changes only when a whole row is crossed. */
-  readonly range: (y: number, viewport: number) => readonly [start: number, end: number]
+  /** The cells [start, end) that need to exist: those in view and a spare row above and below. Changes only when a whole row is crossed. Without spare, only those in view */
+  readonly range: (y: number, viewport: number, spare?: boolean) => readonly [start: number, end: number]
   /** Single column: which position y corresponds to. Fractional and possibly out of range; rounding is up to the caller */
   readonly slot: (y: number) => number
   readonly step: number
@@ -41,9 +41,11 @@ export const grid = (width: number, count: number, options: GridOptions): Grid =
     contentHeight: top + (rows ? rows * step - gap : 0) + padding + footer,
     rect: (i) => ({ x: Math.round(padding + (i % columns) * stride), y: top + Math.floor(i / columns) * step }),
     slot: (y) => (y - top) / step,
-    range: (y, viewport) => {
+    range: (y, viewport, spare = true) => {
       if (width <= 0 || viewport <= 0) return [0, 0]
-      const visible = Math.ceil(viewport / step) + 3 // one spare row above and below
+      const at = (row: number) => Math.min(count, Math.max(0, row) * columns)
+      if (!spare) return [at(Math.floor((y - top) / step)), at(Math.ceil((y + viewport - top) / step))]
+      const visible = Math.ceil(viewport / step) + 3
       const first = Math.max(0, Math.min(rows - visible, Math.floor((y - top) / step) - 1))
       return [first * columns, Math.min(count, (first + visible) * columns)]
     },

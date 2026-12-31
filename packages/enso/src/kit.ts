@@ -3,7 +3,7 @@
 
 import { Context, Effect, type Scope, Stream } from "effect"
 import { type Built as Made, type Handler, maker, type Value } from "./controls"
-import { changes, memo, watch } from "./core"
+import { changes, forker, memo, watch } from "./core"
 import { edgePull, grid, type GridOptions, occupant, shifted } from "./grid"
 import { type Child, each, type Host, type HostOps, type UINode, type View, when } from "./render"
 import { computed, type Read, signal } from "./signal"
@@ -216,8 +216,15 @@ export const virtual = <A, R = never, R2 = never>(
     const width = yield* memo(() => port().width)
     const count = yield* memo(() => rows()?.total() ?? 0)
     const layout = yield* memo(() => grid(width(), count(), { ...options, right: options.right?.(), header: top(), footer: bottom() + (tail?.height() ?? 0) }))
-    const start = yield* memo(() => layout().range(port().y, port().height)[0])
-    const end = yield* memo(() => layout().range(port().y, port().height)[1])
+    // The first screen comes without spare rows, so that it is there sooner. They follow right after, or as soon as it scrolls
+    const spare = signal(false)
+    const start = yield* memo(() => layout().range(port().y, port().height, spare())[0])
+    const end = yield* memo(() => layout().range(port().y, port().height, spare())[1])
+    const later = yield* forker()
+    yield* watch(yield* memo(() => { const { y, top, height } = port(); return height === 0 || count() === 0 ? "empty" : y === -top ? "still" : "moved" }), (now) => {
+      if (now === "moved") spare.set(true)
+      if (now === "still") later(Effect.andThen(Effect.sleep(16), Effect.sync(() => spare.set(true))))
+    })
     /** Scrolling on request. Treat it as already there, so the cells that should appear arrive in the same frame as the scroll; if it went too far, the platform reports the actual position */
     const offset = signal<{ readonly y: number; readonly smooth?: boolean } | undefined>(undefined)
     const scrollTo = (y: number) => { offset.set({ y }); port.set({ ...port(), y }) }
