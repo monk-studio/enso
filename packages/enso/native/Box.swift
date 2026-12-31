@@ -103,6 +103,8 @@ final class Box: Surface, Control {
   #endif
   /// What activating it does: by one click, or by two. Screen readers and the keyboard make no difference between them, and neither does a finger
   var act: ((Any) -> Void)? { off ? nil : flex.handlers["onPress"] ?? flex.handlers["onDoublePress"] }
+  /// What is in it, in the order it is read. A list uses its cells again without moving them in the tree, so there only their places tell
+  var ordered: [PView] { kind == .free ? subviews.sorted { ($0.frame.minY, $0.frame.minX) < ($1.frame.minY, $1.frame.minX) } : subviews }
   private var items: [Control] { subviews.compactMap { control($0).flatMap { $0.flex.visible && !$0.flex.detached && !$0.flex.leaving ? $0 : nil } } }
   private func gaps(_ n: Int) -> CGFloat { flex.gap * CGFloat(max(0, n - 1)) }
 
@@ -129,6 +131,16 @@ final class Box: Surface, Control {
     default:
       let heights = zip(items, widths(items, inner)).map { measure($0, $1).height }
       return CGSize(width: min(maxWidth, sizes.reduce(0) { $0 + $1.width } + gaps(items.count) + p), height: (heights.max() ?? 0) + q)
+    }
+  }
+
+  func tall(_ maxWidth: CGFloat) -> CGFloat? {
+    if kind == .free { return flex.height ?? 0 }
+    let items = items, q = flex.padding.height, inner = max(0, maxWidth - flex.padding.side * 2)
+    switch kind {
+    case .column: return items.reduce(0) { $0 + measureHeight($1, inner) } + gaps(items.count) + q
+    case .overlay: return items.reduce(0) { max($0, measureHeight($1, inner)) } + q
+    default: return zip(items, widths(items, inner)).reduce(0) { max($0, measureHeight($1.0, $1.1)) } + q
     }
   }
 
@@ -160,7 +172,7 @@ final class Box: Surface, Control {
     }
     let main: [CGFloat], cross = isColumn ? width : height
     if isColumn {
-      let fixed = items.map { $0.flex.grow > 0 ? 0 : measure($0, width).height }
+      let fixed = items.map { $0.flex.grow > 0 ? 0 : measureHeight($0, width) }
       let free = max(0, height - fixed.reduce(0, +) - gaps(items.count))
       let total = items.reduce(0) { $0 + $1.flex.grow }
       main = zip(items, fixed).map { $0.flex.grow > 0 ? free * $0.flex.grow / total : $1 }
@@ -178,8 +190,7 @@ final class Box: Surface, Control {
     for (item, length) in zip(items, main) {
       let thick: CGFloat
       if flex.align == "stretch" { thick = cross } else {
-        let size = measure(item, isColumn ? width : length)
-        thick = min(cross, isColumn ? size.width : size.height)
+        thick = min(cross, isColumn ? measure(item, width).width : measureHeight(item, length))
       }
       let offset = flex.align == "center" ? (cross - thick) / 2 : flex.align == "end" ? cross - thick : 0
       fitInto(item, isColumn
@@ -277,6 +288,8 @@ final class Box: Surface, Control {
   }
   override func menu(for event: NSEvent) -> NSMenu? { contextMenu(flex) ?? super.menu(for: event) }
   override func isAccessibilityElement() -> Bool { act != nil }
+  // UIKit reads things by where they are, AppKit by their order in the tree
+  override func accessibilityChildren() -> [Any]? { kind == .free ? NSAccessibility.unignoredChildren(from: ordered) : super.accessibilityChildren() }
   override func accessibilityRole() -> NSAccessibility.Role? { act != nil ? .button : .group }
   override func accessibilityPerformPress() -> Bool {
     guard let press = act else { return false }
@@ -320,6 +333,21 @@ func measure(_ view: Control, _ maxWidth: CGFloat) -> CGSize {
   if let aspect = flex.aspect { return CGSize(width: limit, height: limit * aspect) }
   let size = natural(view, limit)
   return CGSize(width: flex.width ?? ceil(size.width), height: flex.height ?? ceil(size.height))
+}
+
+private func tall(_ view: Control, _ limit: CGFloat) -> CGFloat {
+  let flex = view.flex
+  if let known = flex.tall, known.width == limit { return known.height }
+  let height = flex.measured[limit]?.height ?? view.tall(limit) ?? natural(view, limit).height
+  flex.tall = (limit, height)
+  return height
+}
+/// The height measure would give. Asked on its own because it is often known without measuring any text
+func measureHeight(_ view: Control, _ maxWidth: CGFloat) -> CGFloat {
+  let flex = view.flex, limit = flex.width ?? maxWidth
+  if flex.width != nil, let h = flex.height { return h }
+  if let aspect = flex.aspect { return limit * aspect }
+  return flex.height ?? ceil(tall(view, limit))
 }
 
 /// On whole points, so that edges are sharp. What has a whole size keeps it wherever it lands (a dot stays round); anything else is given a little more, never less, or its text would not fit
@@ -382,7 +410,7 @@ func settle(_ view: Control) {
     let width = scroll.bounds.width
     #endif
     // A fixed height belongs to the scroller; the content inside keeps its own height
-    scroll.fit(CGSize(width: width, height: ceil(natural(scroll.content, width).height)))
+    scroll.fit(CGSize(width: width, height: ceil(tall(scroll.content, width))))
     scroll.content.place()
     if scroll.report() { root(of: scroll)?.again = true }
     scroll.revealTarget()
@@ -394,12 +422,18 @@ func settle(_ view: Control) {
   }
 }
 /// The height of scrolled content is not limited by the outer height, so it is measured separately.
-/// Marks everything from the change up to the root.
-func mark(_ view: PView) {
-  var at: PView? = view
+/// Marks everything from the change up to the root. What only moved, or changed inside something of a fixed size, leaves the sizes of everything around it as they were.
+func mark(_ view: PView, moved: Bool = false) {
+  var at: PView? = view, same = moved
   while let v = at {
     if let root = v as? Root { return root.invalidate() }
-    if let flex = control(v)?.flex { flex.dirty = true; flex.measured.removeAll(keepingCapacity: true) }
+    if let flex = control(v)?.flex {
+      flex.dirty = true
+      if !same {
+        flex.forget()
+        same = v !== view && flex.width != nil && flex.height != nil
+      }
+    }
     at = v.superview
   }
 }

@@ -283,6 +283,8 @@ export const memoryDriver = async <R>(
     f(x)
     await settle()
   }
+  /** A list uses its cells again without moving them in the tree, so there only their places tell the order */
+  const inOrder = (n: Mem) => n.type === "free" ? n.children.toSorted((a, b) => a.props.y - b.props.y || a.props.x - b.props.x) : n.children
   const describe = (n: Mem): Node => ({
     type: n.type, id: n.props.id || undefined, label: n.props.label,
     // What a password input holds stays out of the control tree
@@ -293,7 +295,7 @@ export const memoryDriver = async <R>(
     opacity: typeof n.props.opacity === "number" && n.props.opacity < 1 ? n.props.opacity : undefined,
     ...(n.type === "tab" && { id: undefined }),
     children: [
-      ...n.children.filter((c) => shown(c) && c.type !== "pane" && c.type !== "alert").map(describe),
+      ...inOrder(n).filter((c) => shown(c) && c.type !== "pane" && c.type !== "alert").map(describe),
       ...(n.type === "tabs" ? n.children.filter((c) => c.type === "tab").map((c): Node => ({ type: "tab-button", id: c.props.id, text: c.props.title, value: shown(c), children: [] })) : []),
       ...(n.type === "page" ? [...(n.props.leading ?? []), ...(n.props.actions ?? [])].map((a: any): Node => ({ type: "toolbar-button", id: a.id, text: a.label, enabled: a.enabled !== false, children: [] })) : []),
       ...(n.type === "alert" ? n.props.buttons.map((b: any): Node => ({ type: "button", id: b.id, text: b.title, children: [] })) : []),

@@ -191,7 +191,7 @@ final class Bridge {
     expose("blank", blank); expose("make", makeLater)
     let set: @convention(block) (JSValue, String, JSValue) -> Void = { [unowned self] node, key, value in
       guard let view = Node.of(node)?.control else { return Faults.note("NotAControl", "set \(key) on something that is no control") }
-      do { if try apply(view, key, value) { mark(view); view.flex.keeper?.changed() } } catch {
+      do { if try apply(view, key, value) { mark(view, moved: key == "x" || key == "y"); view.flex.keeper?.changed() } } catch {
         let why = (error as? Mismatch).map { "expected \($0.wanted), got \($0.got)" } ?? "\(type(of: error))"
         Faults.note("WrongType", why, on: view, key)
       }
@@ -335,7 +335,8 @@ final class Bridge {
   private func apply(_ view: Control, _ key: String, _ value: JSValue) throws -> Bool {
     let flex = view.flex
     if key.hasPrefix("on") {
-      flex.handlers[key] = { value.call(withArguments: [$0]) }
+      // The visible area comes with every step of scrolling. A few plain numbers are the quickest to hand over; native.ts puts them together
+      flex.handlers[key] = key == "onViewport" ? { value.call(withArguments: $0 as? [Double]) } : { value.call(withArguments: [$0]) }
       #if os(iOS)
       if key == "onRefresh" { (view as? Scroll)?.pullable() }
       if ["onWide", "onEdges", "onScale"].contains(key) { (view as? Screen)?.tell() }

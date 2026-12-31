@@ -3,6 +3,8 @@
 set -e
 cd "$(dirname "$0")"
 mkdir -p build
+xcrun --sdk iphonesimulator clang -O2 -dynamiclib -target arm64-apple-ios26.0-simulator shared/busy.c -o build/busy.dylib
+codesign --force --sign - build/busy.dylib 2>/dev/null
 make() { # name, sources...
   name=$1; shift
   app=build/$name.app; rm -rf "$app"; mkdir -p "$app"

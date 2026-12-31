@@ -373,8 +373,7 @@ final class Driver {
     }
     if control.flex.selectable { node["value"] = view.isAccessibilitySelected() }
     if control.flex.handlers["onPress"] != nil || control.flex.handlers["onDoublePress"] != nil { node["pressable"] = true; if let s = view.accessibilityLabel() { node["label"] = s } }
-    let inside = (control as? Wrapper)?.content ?? view
-    node["children"] = inside.subviews.compactMap(describe)
+    node["children"] = inside(view).compactMap(describe)
     return node
   }
 

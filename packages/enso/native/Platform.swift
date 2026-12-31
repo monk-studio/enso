@@ -72,7 +72,7 @@ protocol Wrapper: Control { var content: Box { get } }
 /// What a view holds, wherever that is drawn
 func inside(_ view: PView) -> [PView] {
   let control = control(view)
-  return control?.keeping?.kept ?? control?.wrapping?.content.subviews ?? view.subviews
+  return control?.keeping?.kept ?? (control?.wrapping?.content ?? view as? Box)?.ordered ?? view.subviews
 }
 
 func platformColor(_ name: String) -> PColor {
@@ -120,6 +120,8 @@ protocol Control: PView {
   var flex: Flex { get }
   func set(_ key: String, _ value: Any) -> Bool
   func natural(_ maxWidth: CGFloat) -> CGSize
+  /// The height natural would give, for whoever can tell it with less work
+  func tall(_ maxWidth: CGFloat) -> CGFloat?
   // What else it is. Written down here, because asking Swift with `as?` is slow the first time (see below)
   var keeping: Keeper? { get }
   var wrapping: Wrapper? { get }
@@ -128,6 +130,7 @@ protocol Control: PView {
   var edged: Bool { get }
 }
 extension Control {
+  func tall(_ maxWidth: CGFloat) -> CGFloat? { nil }
   var keeping: Keeper? { nil }
   var wrapping: Wrapper? { nil }
   var listing: Lists? { nil }
@@ -172,6 +175,10 @@ final class Flex {
   /// It or a descendant changed and needs layout. Unchanged subtrees are skipped whole.
   var dirty = true
   var measured: [CGFloat: CGSize] = [:]
+  /// Where only the height was asked for: at which width, and the answer
+  var tall: (width: CGFloat, height: CGFloat)?
+  /// Its size may be another one now
+  func forget() { measured.removeAll(keepingCapacity: true); tall = nil }
   var placed: CGSize?
   /// Content is laid out from below the toolbar
   var belowToolbar = false
@@ -320,6 +327,32 @@ final class Label: TextView, Lettered {
     #endif
   }
 
+  // ---- Its size ----
+  // Asking the system for the size of a text is most of the work of laying out a list, and in a list the same short ones (a time, a number) come again and again
+  private struct Look: Hashable { let size: CGFloat, weight: CGFloat, mono: Bool, serif: Bool }
+  private struct Words: Hashable { let look: Look, text: String }
+  private static var sizes: [Words: CGSize] = [:], heights: [Look: CGFloat] = [:]
+  private var look: Look { Look(size: legible(size), weight: weight.rawValue, mono: mono, serif: serif) }
+  /// One line in one look, and only letters that the system font has itself: however long, it is as tall as the font. Others may come from a taller one. (0xC9 is where UTF-8 leaves the Latin letters)
+  private var simple: Bool { lines == 1 && !strike && lit == nil && !content.isEmpty && content.utf8.allSatisfy { $0 >= 0x20 && $0 < 0xC9 } }
+  func natural(_ maxWidth: CGFloat) -> CGSize {
+    guard simple else { return fits(maxWidth) }
+    // Measured with all the room in the world: one that was cut short says nothing about how long it really is
+    let words = Words(look: look, text: content), known = Label.sizes[words], whole = known ?? fits(.greatestFiniteMagnitude)
+    if known == nil {
+      if Label.sizes.count >= 1000 { Label.sizes.removeAll(keepingCapacity: true) }
+      Label.sizes[words] = whole
+    }
+    return whole.width <= maxWidth ? whole : fits(maxWidth)
+  }
+  func tall(_ maxWidth: CGFloat) -> CGFloat? {
+    guard maxWidth > 0, simple else { return nil }
+    if let height = Label.heights[look] { return height }
+    let height = fits(maxWidth).height
+    Label.heights[look] = height
+    return height
+  }
+
   #if os(macOS)
   private let field = NSTextField(wrappingLabelWithString: "")
   init() { super.init(frame: .zero); field.isSelectable = false; addSubview(field) }
@@ -327,7 +360,7 @@ final class Label: TextView, Lettered {
   private func limit(_ n: Int) { field.maximumNumberOfLines = n }
   private func pick(_ on: Bool) { field.isSelectable = on; field.allowsEditingTextAttributes = on } // without the latter, selecting would drop colors and fonts
   override func hitTest(_ point: NSPoint) -> NSView? { field.isSelectable ? super.hitTest(point) : nil } // text does not block clicks
-  func natural(_ maxWidth: CGFloat) -> CGSize {
+  private func fits(_ maxWidth: CGFloat) -> CGSize {
     draw()
     return field.cell!.cellSize(forBounds: CGRect(x: 0, y: 0, width: maxWidth, height: .greatestFiniteMagnitude))
   }
@@ -351,7 +384,7 @@ final class Label: TextView, Lettered {
     init(_ act: @escaping (CGPoint) -> Void) { self.act = act; super.init(target: nil, action: nil); addTarget(self, action: #selector(held)) }
     @objc private func held() { if state == .began { act(location(in: view)) } }
   }
-  func natural(_ maxWidth: CGFloat) -> CGSize {
+  private func fits(_ maxWidth: CGFloat) -> CGSize {
     draw()
     let size = sizeThatFits(CGSize(width: maxWidth, height: .greatestFiniteMagnitude))
     return CGSize(width: min(size.width, maxWidth), height: size.height)
@@ -608,7 +641,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
     let next = [v.minY, v.width, v.height, contentInsets.top, v.minX].map(Double.init)
     if next == reported || v.width <= 0 { return false }
     reported = next
-    handler(["y": next[0], "width": next[1], "height": next[2], "top": next[3], "x": next[4]])
+    handler(next)
     return true
   }
   func fit(_ size: CGSize) {

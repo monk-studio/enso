@@ -78,7 +78,9 @@ export const launch = <R, E, E2>(app: Effect.Effect<unknown, E, R | Scope.Scope>
 
 export const nativeOps: HostOps = {
   create: (type) => bridge.create(type),
-  set: (node, key, value) => bridge.set(node, key, value),
+  set: (node, key, value) => bridge.set(node, key, key === "onViewport"
+    ? (y: number, width: number, height: number, top: number, x: number, bottom?: number) => (value as (area: object) => void)({ x, y, top, bottom, width, height })
+    : value),
   insert: (parent, child, before) => bridge.insert(parent, child, before ?? null),
   remove: (node) => bridge.remove(node),
 }

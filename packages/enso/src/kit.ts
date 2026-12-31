@@ -6,7 +6,7 @@ import { type Built as Made, type Handler, maker, type Value } from "./controls"
 import { changes, forker, memo, watch } from "./core"
 import { edgePull, grid, type GridOptions, occupant, shifted } from "./grid"
 import { type Child, each, type Host, type HostOps, type UINode, type View, when } from "./render"
-import { computed, type Read, signal } from "./signal"
+import { computed, type Read, type Signal, signal } from "./signal"
 import type { BoxProps, Color, InputProps, TextSize } from "./ui"
 
 export class Kit extends Context.Service<Kit, HostOps>()("enso/Kit") {}
@@ -162,6 +162,24 @@ export const viewport: Scrolls = make("scroll")
 const free: any = make("free")
 const cell: any = make("column")
 
+/**
+ * Cells for the items at these indexes. There are as many as fit at once, and item i is always shown by cell i % size: when it scrolls, the ones that go out
+ * at one end come back at the other with another index, and all the rest have nothing to do. A cell never moves in the tree, so there the order is not the one on screen.
+ */
+const reused = <R>(indexes: Read<ReadonlyArray<number>>, size: Read<number>, view: (index: Read<number>) => View<never, R>) =>
+  Effect.gen(function* () {
+    const shows: Array<Signal<number>> = [], used = signal<ReadonlyArray<number>>([])
+    yield* watch(() => ({ now: indexes(), size: Math.max(1, size()) }), ({ now, size }) => {
+      const cells = now.map((index) => {
+        const cell = index % size
+        if (shows[cell]) shows[cell].set(index); else shows[cell] = signal(index)
+        return cell
+      }).sort((a, b) => a - b)
+      if (cells.length !== used().length || cells.some((cell, i) => cell !== used()[i])) used.set(cells)
+    })
+    return yield* each(used, (cell) => cell, (cell) => view(shows[cell()]))
+  })
+
 /** A long run of things. Positions not fetched yet are undefined; need tells the source which range is wanted now. A paged list (Paged) works as is. */
 export interface Rows<A> {
   readonly total: Read<number | undefined>
@@ -218,8 +236,8 @@ export const virtual = <A, R = never, R2 = never>(
     const layout = yield* memo(() => grid(width(), count(), { ...options, right: options.right?.(), header: top(), footer: bottom() + (tail?.height() ?? 0) }))
     // The first screen comes without spare rows, so that it is there sooner. They follow right after, or as soon as it scrolls
     const spare = signal(false)
-    const start = yield* memo(() => layout().range(port().y, port().height, spare())[0])
-    const end = yield* memo(() => layout().range(port().y, port().height, spare())[1])
+    const range = computed(() => { const { y, height } = port(); return layout().range(y, height, spare()) })
+    const start = yield* memo(() => range()[0]), end = yield* memo(() => range()[1])
     const later = yield* forker()
     yield* watch(yield* memo(() => { const { y, top, height } = port(); return height === 0 || count() === 0 ? "empty" : y === -top ? "still" : "moved" }), (now) => {
       if (now === "moved") spare.set(true)
@@ -287,14 +305,16 @@ export const virtual = <A, R = never, R2 = never>(
     })
 
     // Which items are at the visible positions now. The held one is drawn separately and does not count
-    const indexes = yield* memo(() => Array.from({ length: Math.max(0, end() - start()) }, (_, i) => occupant(start() + i, liftedFrom(), liftedTo())).filter((i) => i !== liftedFrom()))
+    const indexes = () => {
+      const from = start(), length = Math.max(0, end() - from), f = liftedFrom(), t = liftedTo()
+      const all = Array.from({ length }, (_, i) => occupant(from + i, f, t))
+      return f < 0 ? all : all.filter((i) => i !== f)
+    }
     // Tell the source whenever the view moves or the list is replaced
     yield* watch(() => ({ source: rows(), from: start(), to: end() }), ({ source, from, to }) => { if (to > from) source?.need?.(from, to) })
-    // Number of cells that exist at once; the index modulo this is a cell's identity, so scrolling reuses them in turn
-    const pool = () => Math.max(1, end() - start())
 
     const place = (index: number) => layout().rect(shifted(index, liftedFrom(), liftedTo()))
-    const cells = each(indexes, (i) => i % pool(), (index) =>
+    const cells = reused(indexes, () => end() - start(), (index) =>
       cell({
         x: () => place(index()).x,
         y: () => place(index()).y,
@@ -325,8 +345,8 @@ export const shelf = <A, R = never>(
     const port = signal<Viewport>({ x: 0, y: 0, top: 0, width: 0, height: 0 })
     const room = yield* memo(() => (port().width > 0 ? Math.ceil(port().width / step) + 3 : 0)) // one spare on either side
     const start = yield* memo(() => Math.max(0, Math.min(items().length - room(), Math.floor((port().x - padding) / step) - 1)))
-    const indexes = yield* memo(() => Array.from({ length: Math.min(room(), items().length) }, (_, i) => start() + i))
+    const indexes = () => { const from = start(); return Array.from({ length: Math.min(room(), items().length) }, (_, i) => from + i) }
     return yield* viewport({ id, height, sideways: true, onViewport: (v) => port.set(v) },
       free({ width: () => Math.max(0, padding * 2 + items().length * step - gap), height },
-        each(indexes, (i) => i % Math.max(1, room()), (index) => cell({ x: () => padding + index() * step, y: 0, width, height }, view(() => items()[index()], index)))))
+        reused(indexes, room, (index) => cell({ x: () => padding + index() * step, y: 0, width, height }, view(() => items()[index()], index)))))
   }) as any

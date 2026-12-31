@@ -51,7 +51,7 @@ enum TextScale {
     return true
   }
   static func redraw(_ view: UIView) {
-    if let control = control(view) { control.flex.dirty = true; control.flex.measured.removeAll(); (control as? Lettered)?.restyle() }
+    if let control = control(view) { control.flex.dirty = true; control.flex.forget(); (control as? Lettered)?.restyle() }
     inside(view).forEach(redraw)
     root(of: view)?.invalidate()
   }
@@ -251,7 +251,7 @@ final class Scroll: UIScrollView, Control, Wrapper, UIScrollViewDelegate {
     let next = [contentOffset.y, bounds.width, bounds.height, inset.top, contentOffset.x, inset.bottom].map(Double.init)
     if next == reported || bounds.width <= 0 { return false }
     reported = next
-    handler(["y": next[0], "width": next[1], "height": next[2], "top": next[3], "x": next[4], "bottom": next[5]])
+    handler(next)
     return true
   }
   /// The furthest it scrolls
