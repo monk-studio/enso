@@ -271,16 +271,21 @@ final class Select: NSPopUpButton, Control {
 // MARK: Glass
 
 /// What a sidebar lies on: the desktop shows through, blurred
-final class Sidebar: NSVisualEffectView, Control, Wrapper {
+final class Sidebar: NSView, Control, Wrapper {
   let content = Box(.column)
   var flex: Flex { content.flex }
+  /// Behind the content, not around it: inside it, macOS resolves colors in another way, and a chosen row turns black
+  private let backing = NSVisualEffectView()
   init() {
     super.init(frame: .zero)
-    material = .sidebar
-    blendingMode = .behindWindow
+    backing.material = .sidebar
+    backing.blendingMode = .behindWindow
+    addSubview(backing)
     addSubview(content)
   }
   required init?(coder: NSCoder) { fatalError() }
+  override var isFlipped: Bool { true }
+  override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); backing.frame = bounds }
   func set(_ key: String, _ value: Any) -> Bool { content.set(key, value) }
   func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
 }

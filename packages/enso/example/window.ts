@@ -9,7 +9,8 @@ export const windowDemo = Effect.gen(function* () {
   const add = () => { if (draft().trim()) { notes.update((all) => [...all, { id: all.length, text: draft() }]); draft.set("") } }
   return yield* bar({ grow: 1, align: "stretch" },
     sidebar({ id: "side", width: 180, belowToolbar: true, padding: 12, gap: 8 },
-      line({ id: "count", text: () => `Notes (${notes().length})`, weight: "semibold" })),
+      line({ id: "count", text: () => `Notes (${notes().length})`, weight: "semibold" }),
+      bar({ background: "fill", radius: 6, height: 28, padding: [0, 8] }, line({ text: "Garden" }))),
     split({ id: "divide", label: "Resize the details", share, onShare: (now) => share.set(now), open },
       panel({ grow: 1 },
         bar({ height: 40, padding: [0, 16] },
