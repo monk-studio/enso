@@ -11,6 +11,8 @@ struct EnsoApp {
   /// The Mac window's size the first time; after that it opens the way it was left
   var size = CGSize(width: 880, height: 600)
   var minSize = CGSize(width: 340, height: 300)
+  /// On the Mac, content runs up to the window's top edge, behind its three buttons, and no title is shown. For a window with a `sidebar`: what lies under the buttons takes belowToolbar
+  var edgeToEdge = false
   /// Where error reports go. Without an address they stay on the device
   var server: URL?
   /// Controls the app adds itself, for custom("name") in TypeScript: type name → how to make one
@@ -69,6 +71,7 @@ extension EnsoApp {
 
     func applicationDidFinishLaunching(_ note: Notification) {
       window.title = EnsoApp.name
+      window.edgeToEdge = EnsoApp.running.edgeToEdge
       window.contentMinSize = EnsoApp.running.minSize
       window.contentView = bridge.root
       window.center()

@@ -176,7 +176,8 @@ final class Driver {
       let control = try reachable(c)
       if let other = control as? Slides {
         let at = other.place(of: c["value"] as! Double)
-        other.mouseDown(with: mouse(.leftMouseDown, at, in: other.window))
+        other.mouseDown(with: mouse(.leftMouseDown, other is Grip ? center(other) : at, in: other.window)) // a grip has to be dragged there
+        if other is Grip { other.mouseDragged(with: mouse(.leftMouseDragged, at, in: other.window)) }
         other.mouseUp(with: mouse(.leftMouseUp, at, in: other.window))
         break
       }
@@ -366,6 +367,7 @@ final class Driver {
     case let slider as NSSlider: node["value"] = slider.doubleValue; node["text"] = slider.accessibilityLabel() ?? ""
     case let picture as Picture: node["value"] = picture.shown
     case let field as Field: node["text"] = field is Secret ? "" : field.stringValue
+    case let grip as Grip: node["value"] = grip.share; node["label"] = grip.accessibilityLabel()
     case is Box: break
     default: node["label"] = view.accessibilityLabel()
     }

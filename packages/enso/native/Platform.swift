@@ -393,7 +393,7 @@ extension Field {
   }
   func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 120, height: intrinsicContentSize.height) }
   func arrived() { if flex.focus, let window { DispatchQueue.main.async { window.makeFirstResponder(self) } } }
-  private func focus(_ on: Bool) {
+  fileprivate func focus(_ on: Bool) {
     if flex.focus == on { return }
     flex.focus = on
     if on { arrived() } else if let window, currentEditor() != nil { window.makeFirstResponder(nil) }
@@ -426,6 +426,57 @@ final class Secret: NSSecureTextField, Field {
   func controlTextDidBeginEditing(_ note: Notification) { focused(true) }
   func controlTextDidEndEditing(_ note: Notification) { focused(false) }
   func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool { submit(selector) }
+}
+/// An input of several lines, only text, that grows with what is in it. Return submits if there is somewhere to submit to, ⇧Return and ⌥Return start a new line;
+/// a Return that belongs to an input method (choosing Chinese or Japanese characters) never gets here
+final class TextArea: NSTextField, Field {
+  let flex = Flex()
+  private var most = CGFloat.greatestFiniteMagnitude
+  init() {
+    super.init(frame: .zero)
+    isBezeled = false
+    isBordered = false
+    drawsBackground = false
+    focusRingType = .none
+    font = .systemFont(ofSize: defaultFontSize)
+    lineBreakMode = .byWordWrapping
+    usesSingleLineMode = false
+    cell!.wraps = true
+    cell!.isScrollable = false
+    delegate = self
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  /// However the text got here, it may need another height
+  override var stringValue: String { didSet { mark(self) } }
+  override func viewDidMoveToWindow() { super.viewDidMoveToWindow(); arrived() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "value": if let text = value as? String, text != stringValue { stringValue = text }
+    case "placeholder": placeholderString = value as? String; mark(self)
+    case "label": setAccessibilityLabel(value as? String)
+    case "size": font = .systemFont(ofSize: points(value)) // the bridge lays it out again
+    case "most": most = number(value); mark(self)
+    case "focus": focus(value as? Bool ?? false)
+    default: return false
+    }
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize {
+    // A last line that is still empty takes room too, and so does all of the placeholder. The field keeps 2 points on either side
+    let shown = stringValue.isEmpty ? placeholderString ?? "" : stringValue, text = shown.isEmpty || shown.hasSuffix("\n") ? shown + " " : shown
+    let height = (text as NSString).boundingRect(with: CGSize(width: max(1, maxWidth - 4), height: .greatestFiniteMagnitude), options: [.usesLineFragmentOrigin, .usesFontLeading], attributes: [.font: font!]).height
+    return CGSize(width: maxWidth, height: min(most, ceil(height) + 2))
+  }
+  func controlTextDidChange(_ note: Notification) { changed(); mark(self) }
+  func controlTextDidBeginEditing(_ note: Notification) { focused(true) }
+  func controlTextDidEndEditing(_ note: Notification) { focused(false) }
+  func control(_ control: NSControl, textView: NSTextView, doCommandBy selector: Selector) -> Bool {
+    if selector == #selector(NSResponder.insertNewline), flex.handlers["onSubmit"] == nil || NSApp.currentEvent?.modifierFlags.contains(.shift) == true {
+      textView.insertNewlineIgnoringFieldEditor(nil)
+      return true
+    }
+    return submit(selector)
+  }
 }
 
 /// Background and rounded corners. Colors are resolved while drawing, so they follow light and dark mode.

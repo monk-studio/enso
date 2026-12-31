@@ -12,6 +12,9 @@ func macControl(_ type: String) -> Control? {
   case "select": return Select()
   case "pane": return Pane()
   case "progress": return Progress()
+  case "text-area": return TextArea()
+  case "sidebar": return Sidebar()
+  case "grip": return Grip()
   default: return nil
   }
 }
@@ -267,6 +270,61 @@ final class Select: NSPopUpButton, Control {
 
 // MARK: Glass
 
+/// What a sidebar lies on: the desktop shows through, blurred
+final class Sidebar: NSView, Control, Wrapper {
+  let content = Box(.column)
+  var flex: Flex { content.flex }
+  /// Behind the content, not around it: inside it, macOS resolves colors in another way, and a chosen row turns black
+  private let backing = NSVisualEffectView()
+  init() {
+    super.init(frame: .zero)
+    backing.material = .sidebar
+    backing.blendingMode = .behindWindow
+    addSubview(backing)
+    addSubview(content)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  override var isFlipped: Bool { true }
+  override func setFrameSize(_ size: NSSize) { super.setFrameSize(size); backing.frame = bounds }
+  func set(_ key: String, _ value: Any) -> Bool { content.set(key, value) }
+  func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+}
+
+/// The line between the two parts of `split`, to drag. It sits in one row with both, and says which share of that row the part after it would have
+final class Grip: NSView, Control, Slides {
+  let flex = Flex()
+  private(set) var share = 0.0
+  /// Where on the grip it is held, so that the line does not jump to the pointer
+  private var held: CGFloat = 0
+  init() {
+    super.init(frame: .zero)
+    setAccessibilityElement(true)
+    setAccessibilityRole(.splitter)
+  }
+  required init?(coder: NSCoder) { fatalError() }
+  func set(_ key: String, _ value: Any) -> Bool {
+    switch key {
+    case "label": setAccessibilityLabel(value as? String)
+    case "value": share = Double(number(value)); setAccessibilityValue(share)
+    default: return false
+    }
+    return true
+  }
+  func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 7, height: 0) }
+  func place(of value: Double) -> CGPoint {
+    guard let row = superview else { return .zero }
+    return row.convert(CGPoint(x: row.bounds.width * (1 - value) + bounds.width / 2, y: frame.midY), to: nil)
+  }
+  override func resetCursorRects() { addCursorRect(bounds, cursor: .resizeLeftRight) }
+  override var mouseDownCanMoveWindow: Bool { false }
+  override func mouseDown(with event: NSEvent) { held = convert(event.locationInWindow, from: nil).x }
+  override func mouseDragged(with event: NSEvent) {
+    guard let row = superview, row.bounds.width > 0 else { return }
+    flex.handlers["onChange"]?(Double(1 - (row.convert(event.locationInWindow, from: nil).x - held) / row.bounds.width))
+  }
+  override func draw(_ dirty: NSRect) { NSColor.separatorColor.setFill(); CGRect(x: 3, y: 0, width: 1, height: bounds.height).fill() }
+}
+
 final class Glass: NSView, Control, Wrapper {
   let content = Box(.row)
   var flex: Flex { content.flex }
@@ -428,6 +486,14 @@ private extension NSToolbarItem {
 
 /// An Esc nobody handled travels all the way up to the window
 final class MainWindow: NSWindow {
+  /// Content runs up to the top edge, behind the window's buttons, and the title is not shown
+  var edgeToEdge = false {
+    didSet {
+      if edgeToEdge { styleMask.insert(.fullSizeContentView) } else { styleMask.remove(.fullSizeContentView) }
+      titlebarAppearsTransparent = edgeToEdge
+      titleVisibility = edgeToEdge ? .hidden : .visible
+    }
+  }
   override func cancelOperation(_ sender: Any?) { Chrome.current?.run("escape") }
   override func keyDown(with event: NSEvent) { if event.keyCode == 53 { cancelOperation(nil) } else { super.keyDown(with: event) } }
 }
@@ -503,7 +569,7 @@ final class Chrome: NSView, Control, Lists, NSToolbarDelegate, NSSearchFieldDele
   var barHidden: Bool { bare }
   /// The toolbar itself always stays and only what is in it is hidden: its height never changes, so the content below does not jump
   private func tidy() {
-    Chrome.window?.titleVisibility = bare ? .hidden : .visible
+    Chrome.window?.titleVisibility = bare || (Chrome.window as? MainWindow)?.edgeToEdge == true ? .hidden : .visible
     for item in Chrome.window?.toolbar?.items ?? [] { item.hide(bare || (item === buttonsItem && facts.isEmpty)) }
   }
   /// Identifier and name of each button
