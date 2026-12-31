@@ -123,7 +123,7 @@ export const lint = (tree: Node): string[] => {
           problems.push(`${name(child)} sticks out of ${name(node)}`)
         }
       }
-      if (["row", "column", "free", "glass"].includes(node.type)) {
+      if (["row", "column", "free", "glass", "sidebar"].includes(node.type)) {
         node.children.forEach((a, i) => node.children.slice(i + 1).forEach((b) => {
           const [ax, ay, aw, ah] = a.frame!, [bx, by, bw, bh] = b.frame!
           if (Math.min(ax + aw, bx + bw) - Math.max(ax, bx) > 1 && Math.min(ay + ah, by + bh) - Math.max(ay, by) > 1) {
@@ -286,7 +286,7 @@ export const memoryDriver = async <R>(
   const describe = (n: Mem): Node => ({
     type: n.type, id: n.props.id || undefined, label: n.props.label,
     // What a password input holds stays out of the control tree
-    text: n.props.text ?? (n.type === "page" ? n.props.title ?? "" : undefined) ?? (n.type === "select" ? n.props.options.find((o: any) => o.value === n.props.value)?.title : undefined) ?? (n.type === "toggle" ? n.props.label : undefined) ?? (n.type === "input" ? n.props.value : undefined) ?? (n.type === "icon-button" || n.type === "slider" ? n.props.label : undefined),
+    text: n.props.text ?? (n.type === "page" ? n.props.title ?? "" : undefined) ?? (n.type === "select" ? n.props.options.find((o: any) => o.value === n.props.value)?.title : undefined) ?? (n.type === "toggle" ? n.props.label : undefined) ?? (n.type === "input" || n.type === "text-area" ? n.props.value : undefined) ?? (n.type === "icon-button" || n.type === "slider" ? n.props.label : undefined),
     value: n.type === "image" ? n.props.source : n.type === "scroll" ? n.props.reveal?.id : n.type === "drawer" ? n.props.at : n.type === "select" ? undefined : n.type === "password" ? undefined : n.props.selected ?? n.props.lit ?? n.props.value,
     enabled: n.type.endsWith("button") || n.type === "select" ? n.props.enabled !== false : n.props.enabled === undefined ? undefined : n.props.enabled !== false,
     pressable: n.props.onPress || n.props.onDoublePress ? true : undefined,

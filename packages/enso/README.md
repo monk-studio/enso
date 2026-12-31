@@ -26,7 +26,7 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | --- | --- |
 | `@monk-studio/enso` | Signals, components, lists, paging, and the controls every platform has |
 | `…/kit` | Controls macOS and iOS share: long lists, menus, sliders, sheets, images and more; `custom` plugs in an app's own |
-| `…/mac` | `…/kit`, and what only macOS has: the toolbar, windows, the menu bar |
+| `…/mac` | `…/kit`, and what only macOS has: the toolbar, windows, the menu bar, a sidebar, two parts with a line to drag in between, an input of several lines |
 | `…/phone` | `…/kit`, and what only iOS has: tabs, pages, a drawer that stays, cards, the bar above the tabs, alerts |
 | `…/system` | Interfaces to the system: network, storage, UserDefaults, iCloud's key-value store, files in the app, keychain, database, files, links, sharing, notifications, in-app purchases |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
@@ -51,7 +51,9 @@ Between the framework and a platform there are only four operations: create, set
 EnsoApp(size: CGSize(width: 480, height: 560)).run()
 ```
 
-`controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with a sidebar, starts a `Bridge` itself, as Finer Mac does.
+`edgeToEdge: true` takes the content up to the top of a Mac window, behind its buttons, for one with a `sidebar`; `example/window.ts` is one.
+
+`controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with the system's own sidebar in it, starts a `Bridge` itself, as Finer Mac does.
 
 When a Mac app quits, every Scope is closed first. An iOS app in the background can be ended without a word, and then no Scope is: save whatever has to survive in `Shell.resting`, which runs each time the app leaves the screen. The simulated computer in `…/testing-system` leaves the screen with `shell.rest()`.
 
@@ -120,4 +122,4 @@ pnpm test:mac
 pnpm test:ios
 ```
 
-The last two build the real app and run the same scenarios on it: `example/tasks.test.ts` everywhere, `example/phone.test.ts` for tabs, pages and sheets, `example/drawer.test.ts` for a drawer over other content, links and the text size. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).
+The last two build the real app and run the same scenarios on it: `example/tasks.test.ts` everywhere, `example/phone.test.ts` for tabs, pages and sheets, `example/drawer.test.ts` for a drawer over other content, links and the text size, `example/window.test.ts` for a Mac window with a sidebar. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).
