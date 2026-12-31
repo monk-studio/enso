@@ -1,6 +1,6 @@
 # Enso
 
-One TypeScript codebase, with native controls on the web, macOS and iOS. State lives in signals, components run once, and Effect's Scope takes care of lifecycle.
+The framework for building fast, robust iOS and macOS apps in TypeScript. The controls are the system's own, state lives in signals, components run once, and Effect's Scope takes care of lifecycle.
 
 ```ts
 import { button, column, mount, signal, text } from "@monk-studio/enso"
