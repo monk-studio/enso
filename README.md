@@ -4,7 +4,7 @@
 
 **The framework for building fast, robust iOS and macOS apps in TypeScript.**
 
-- **Fast**: the controls are UIKit's and AppKit's own. State lives in signals, so a change updates only the spot that shows it.
+- **Fast**: the controls are UIKit's and AppKit's own. State lives in [signals](https://github.com/tc39/proposal-signals), so a change updates only the spot that shows it.
 - **Robust**: a whole app can be tested in memory, with no simulator. [Effect](https://effect.website) puts the errors you expect in the types and cleans up after every component; the ones nobody expected become structured reports.
 
 That is where it is going. Today it is at 0.1: it runs our own apps, and its API still changes without notice.
