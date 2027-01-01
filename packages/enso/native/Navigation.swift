@@ -294,7 +294,12 @@ final class Stack: UIView, Edged, Keeper, UINavigationControllerDelegate {
   /// The user went back by hand. A swipe that was called off does not get here
   func navigationController(_ nav: UINavigationController, didShow controller: UIViewController, animated: Bool) {
     let left = nav.viewControllers.count
-    if left < kept.count, zip(nav.viewControllers, pages).allSatisfy({ $0 === $1.holder }) { flex.handlers["onBack"]?(left) }
+    if left < kept.count, zip(nav.viewControllers, pages).allSatisfy({ $0 === $1.holder }) {
+      #if os(tvOS)
+      Focus.back(to: pages[left - 1].content)
+      #endif
+      flex.handlers["onBack"]?(left)
+    }
     changed()
   }
   /// Goes back to the first page; false if that is where it is

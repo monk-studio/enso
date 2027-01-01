@@ -2,6 +2,10 @@
 
 What an app has to change, and what it gets. Before 1.0, a new second number (0.2.0) can ask for changes in an app; a new third one (0.1.1) never does.
 
+## 0.2.1
+
+On tvOS, going back a page gives the focus back to what had it there. At times the system put it on the first thing of the page instead.
+
 ## 0.2.0
 
 On iOS, functions an app adds with `extend:` now always run on the main thread, also the ones JS calls while it starts. **To change:** one that JS needs an answer from that early has to say so, with `expose.atOnce("name", block)` instead of `expose("name", block)`, and has to work on any thread, as all of them had to until now. Enso reports one that should have.

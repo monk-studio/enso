@@ -12,6 +12,9 @@ enum Focus {
   /// Every control the focus is on or in, from the inside out
   private static var inside: [Inside] = []
   private static weak var wanted: UIView?
+  /// What got the focus last because it was asked for, and since when
+  private static weak var given: UIView?
+  private static var since = 0.0
   private static var due = false
 
   static func start() {
@@ -20,7 +23,9 @@ enum Focus {
       let next = context.nextFocusedItem as? UIView, user = !context.focusHeading.isDisjoint(with: [.up, .down, .left, .right])
       // What the system picked for want of anything better is nothing to come back to
       if let next, user || next === wanted { remember(next) }
-      if user { wanted = nil } // gone somewhere else since
+      if user { wanted = nil; given = nil } // gone somewhere else since
+      // Once a page has gone away, the system at times chooses again a moment later, and then takes the first thing there is
+      else if wanted == nil, let back = given, next !== back, context.previouslyFocusedItem === back, CACurrentMediaTime() - since < 0.5, back.window != nil, back.canBecomeFocused { wanted = back }
       moved(to: next, note.userInfo?[UIFocusSystem.animationCoordinatorUserInfoKey] as? UIFocusAnimationCoordinator)
     }
   }
@@ -67,8 +72,13 @@ enum Focus {
     let both = sequence(first: view, next: \.superview).first { $0 is Box && $0 !== view && now?.isDescendant(of: $0) == true }
     system.requestFocusUpdate(to: both ?? view)
     system.updateFocusIfNeeded()
-    return system.focusedItem === view
+    guard system.focusedItem === view else { return false }
+    // Giving it back does not start the time again, so this cannot go on for good
+    if given !== view || CACurrentMediaTime() - since > 0.5 { given = view; since = CACurrentMediaTime() }
+    return true
   }
+  /// A page is on screen again: back to what had the focus there, unless something else is asked for
+  static func back(to page: Box) { if wanted == nil, let last = page.recent, last.isDescendant(of: page), last.canBecomeFocused { want(last) } }
   /// What should have the focus first in a part that has just appeared
   static func first(in view: UIView) -> UIView? { wanted.flatMap { $0.isDescendant(of: view) && !$0.bounds.isEmpty ? $0 : nil } }
 }
