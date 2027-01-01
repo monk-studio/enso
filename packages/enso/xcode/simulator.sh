@@ -12,6 +12,7 @@ if [ -z "$id" ]; then
     console.log(pairs.at(-1) ?? "")' "$kind")
   if [ -z "$fitting" ]; then echo "No iOS here runs on an $kind Pro. Add one in Xcode > Settings > Components" >&2; exit 1; fi
   id=$(xcrun simctl create "Enso $kind" $fitting)
+  echo "Made the simulator Enso $kind. Its first start takes a minute or more" >&2
 fi
-xcrun simctl bootstatus "$id" -b >&2
+xcrun simctl bootstatus "$id" -b > /dev/null
 echo "$id"

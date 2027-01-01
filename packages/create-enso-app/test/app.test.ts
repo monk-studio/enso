@@ -31,7 +31,7 @@ beforeAll(async () => {
   await must("tar", ["-xzf", create, "-C", root], root)
   await must(process.execPath, [join(root, "package/index.js"), app, "--name", name, "--id", "dev.enso.new-app", "--enso", `file:${enso}`], root)
 }, minutes(2))
-afterAll(() => rmSync(root, { recursive: true, force: true }))
+afterAll(() => rmSync(root, { recursive: true, force: true }), minutes(1))
 
 test.concurrent.each(["check", "lint", "test", "build"])("pnpm %s", async (script) => {
   expect(await run("pnpm", [script])).toEqual(fine)
