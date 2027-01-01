@@ -9,6 +9,7 @@
     "lint": "oxlint",
     "lint:fix": "oxlint --fix",
     "test": "pnpm -r test",
+    "test:web": "pnpm -r test:web",
     "test:mac": "pnpm -r --workspace-concurrency=1 test:mac",
     "test:ios": "pnpm -r --workspace-concurrency=1 test:ios",
     "deploy": "pnpm --filter @monk-studio/enso-server run deploy",

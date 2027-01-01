@@ -130,6 +130,10 @@ pnpm check && pnpm test
 ```
 
 ```bash
+pnpm test:web
+```
+
+```bash
 pnpm test:mac
 ```
 
@@ -137,4 +141,4 @@ pnpm test:mac
 pnpm test:ios
 ```
 
-The last two build the real app and run the same scenarios on it: `example/tasks.test.ts` everywhere, `example/phone.test.ts` for tabs, pages and sheets, `example/drawer.test.ts` for a drawer over other content, links and the text size, `example/window.test.ts` for a Mac window with a sidebar. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).
+The last three run the same scenarios on the real thing: `example/tasks.test.ts` everywhere, `example/web.test.ts` in the Chrome on your computer for what only a browser can tell, `example/phone.test.ts` for tabs, pages and sheets, `example/drawer.test.ts` for a drawer over other content, links and the text size, `example/window.test.ts` for a Mac window with a sidebar. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).

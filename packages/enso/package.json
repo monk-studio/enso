@@ -72,6 +72,7 @@
     "test": "vitest run",
     "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run --testTimeout=${TEST_TIMEOUT:-60000} example",
     "test:ios": "example/build.sh ios-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh $DEVICE)} && SIMULATOR=$SIMULATOR APP=example/build/ios-test/Enso.app vitest run --no-file-parallelism --testTimeout=${TEST_TIMEOUT:-60000} example",
+    "test:web": "vite build -c example/vite.web.ts --logLevel warn && WEB=example/build/web vitest run --testTimeout=${TEST_TIMEOUT:-60000} example/web.test.ts example/tasks.test.ts",
     "dev": "vite example --port 5199",
     "bench": "vite build bench && vite preview bench --port 5200"
   },
@@ -83,6 +84,7 @@
     "@types/react": "^19.2.14",
     "@types/react-dom": "^19.2.3",
     "effect": "^4.2.2",
+    "playwright-core": "^1.66.1",
     "react": "^19.2.5",
     "react-dom": "^19.2.5",
     "typescript": "^7.1.2",

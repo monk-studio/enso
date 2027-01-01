@@ -22,6 +22,7 @@ const COLORS: Record<string, string> = {
   danger: "light-dark(#d70015, #ff453a)",
   card: "color-mix(in srgb, CanvasText 6%, Canvas)",
   separator: "color-mix(in srgb, CanvasText 15%, transparent)",
+  clear: "transparent",
 }
 const color = (c: string) => COLORS[c] ?? (c.includes("/") ? `light-dark(${c.replace("/", ", ")})` : c)
 const px = (n: unknown) => `${String(n)}px`
@@ -30,13 +31,17 @@ const SIZES: Record<string, number> = { small: 11, medium: 12, body: 13, large: 
 const FLEX: Record<string, string> = { start: "flex-start", end: "flex-end", between: "space-between" }
 
 const TAGS: Record<string, string> = { text: "span", button: "button", input: "input", password: "input", toggle: "input" }
+const FIELD = "font:inherit;padding:6px 10px;border:1px solid color-mix(in srgb, CanvasText 20%, transparent);border-radius:7px;background:Canvas;color:CanvasText;min-width:0;box-sizing:border-box"
+/** As on the other platforms, a width or height has the padding in it */
+const BOX = "display:flex;box-sizing:border-box"
 const BASE: Record<string, string> = {
-  column: "display:flex;flex-direction:column;min-width:0",
-  row: "display:flex;align-items:center;min-width:0",
-  scroll: "display:flex;flex-direction:column;overflow-y:auto;min-height:0",
+  column: `${BOX};flex-direction:column;min-width:0`,
+  row: `${BOX};align-items:center;min-width:0`,
+  scroll: `${BOX};flex-direction:column;overflow-y:auto;min-height:0`,
   text: "min-width:0;overflow-wrap:anywhere;font-variant-numeric:tabular-nums",
   button: "font:inherit;padding:5px 12px;border:0;border-radius:7px;cursor:pointer;background:color-mix(in srgb, CanvasText 10%, transparent);color:CanvasText",
-  input: "font:inherit;padding:6px 10px;border:1px solid color-mix(in srgb, CanvasText 20%, transparent);border-radius:7px;background:Canvas;color:CanvasText;min-width:0;box-sizing:border-box",
+  input: FIELD,
+  password: FIELD,
   toggle: "width:17px;height:17px;margin:0",
 }
 const KINDS: Record<string, string> = {
@@ -51,6 +56,7 @@ const portable: HostOps = {
     const el = document.createElement(TAGS[type] ?? "div")
     el.style.cssText = BASE[type] ?? ""
     if (type === "toggle") (el as HTMLInputElement).type = "checkbox"
+    if (type === "password") (el as HTMLInputElement).type = "password"
     return el
   },
   set(el: HTMLInputElement, key, value: any) {
@@ -69,6 +75,8 @@ const portable: HostOps = {
       case "weight": s.fontWeight = { regular: "400", semibold: "600", bold: "700" }[value as string]!; break
       case "serif": s.fontFamily = value ? "ui-serif, serif" : ""; break
       case "large": s.padding = value ? "10px 20px" : ""; break
+      case "mono": s.fontFamily = value ? "ui-monospace, monospace" : ""; break
+      case "selectable": break // all text on a page can be selected
       case "centered": s.textAlign = value ? "center" : ""; break
       case "strike": s.textDecoration = value ? "line-through" : ""; break
       case "kind": s.cssText += `;${KINDS[value] ?? ""}`; break

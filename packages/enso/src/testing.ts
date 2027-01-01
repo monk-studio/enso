@@ -78,7 +78,7 @@ export const textOf = (node: Node): string => [node.text ?? "", ...node.children
 export const idsWith = (node: Node, prefix: string) => flatten(node).flatMap((n) => (n.id?.startsWith(prefix) ? [n.id] : []))
 
 /** Keeps looking until the condition holds; on timeout, the error says what was last on screen. */
-export const until = async (driver: Driver, what: string, ok: (tree: Node) => boolean, timeout = 8000): Promise<Node> => {
+export const until = async (driver: Pick<Driver, "tree">, what: string, ok: (tree: Node) => boolean, timeout = 8000): Promise<Node> => {
   const deadline = Date.now() + timeout
   for (;;) {
     const tree = await driver.tree()

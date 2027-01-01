@@ -1,4 +1,4 @@
-// The same scenario everywhere: `pnpm test` runs it in memory, `pnpm test:mac` and `pnpm test:ios` on the real app
+// The same scenario everywhere: `pnpm test` runs it in memory, `pnpm test:mac` and `pnpm test:ios` on the real app, `pnpm test:web` in a browser
 import { mkdtempSync, readdirSync, readFileSync, rmSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
@@ -7,16 +7,17 @@ import { afterAll, expect, test } from "vitest"
 import { type Driver, findNode, idsWith, lint, memoryDriver, textOf, until } from "@monk-studio/enso/testing"
 import { appDriver, nativeDriver } from "@monk-studio/enso/testing-native"
 import { App, Storage } from "./app"
+import { openBrowser, type WebDriver } from "./browser"
 
-const app = process.env.APP, store = mkdtempSync(join(tmpdir(), "tasks-"))
+const app = process.env.APP, web = process.env.WEB, browser = web ? await openBrowser(web) : undefined, store = mkdtempSync(join(tmpdir(), "tasks-"))
 let memory: string | null = null
-afterAll(() => rmSync(store, { recursive: true, force: true }))
-const start = (): Promise<Driver> => (app ? appDriver(app, { STORE: store }) : memoryDriver([App], Layer.succeed(Storage, {
+afterAll(async () => { rmSync(store, { recursive: true, force: true }); await browser?.close() })
+const start = (): Promise<Driver | WebDriver> => (browser ? browser.open("tasks.html") : app ? appDriver(app, { STORE: store }) : memoryDriver([App], Layer.succeed(Storage, {
   platform: "Memory",
   load: Effect.sync(() => memory),
   save: (data) => Effect.sync(() => { memory = data }),
 })))
-const saved = () => (app ? readdirSync(store).includes("tasks") && readFileSync(join(store, "tasks"), "utf8") : memory) || ""
+const saved = async (ui: Driver | WebDriver) => ("page" in ui ? await ui.page.evaluate(() => localStorage.getItem("tasks")) : app ? readdirSync(store).includes("tasks") && readFileSync(join(store, "tasks"), "utf8") : memory) || ""
 const long = "A very long task, to check that text wraps properly instead of being cut off or pushing the window wider"
 
 test("adding, completing, filtering, deleting, and what is left the next time", async () => {
@@ -39,12 +40,12 @@ test("adding, completing, filtering, deleting, and what is left the next time", 
   await ui.press("filter")
   expect(idsWith(await shows("Buy milk"), "done-")).toEqual(["done-1", "done-2", "done-3"])
   await shows("Saved")
-  await until(ui, "the file", () => saved().includes("Write report"))
+  await expect.poll(() => saved(ui), { timeout: 8000 }).toContain("Write report")
   const clock = async () => findNode(await ui.tree(), "clock")!.text, before = await clock()
   await until(ui, "the clock to go on", (t) => findNode(t, "clock")!.text !== before)
   await ui.press("delete-3")
   await until(ui, "the task to be gone", (t) => !textOf(t).includes("Write report"))
-  await until(ui, "the file without it", () => !saved().includes("Write report"))
+  await expect.poll(() => saved(ui), { timeout: 8000 }).not.toContain("Write report")
   expect(lint(await ui.tree())).toEqual([])
   await ui.close()
 

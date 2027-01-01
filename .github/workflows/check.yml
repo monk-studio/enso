@@ -8,7 +8,7 @@ permissions:
   contents: read
 jobs:
   memory:
-    name: In memory
+    name: In memory and in a browser
     runs-on: ubuntu-latest
     timeout-minutes: 10
     steps:
@@ -22,6 +22,7 @@ jobs:
       - run: pnpm check
       - run: pnpm lint
       - run: pnpm test
+      - run: pnpm test:web # in the Chrome that is on this machine
   apps:
     name: Real apps (${{ matrix.package }} ${{ matrix.suite }})
     runs-on: xcode-27

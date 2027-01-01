@@ -32,10 +32,14 @@ pnpm check && pnpm lint && pnpm test
 ```
 
 ```bash
+pnpm test:web
+```
+
+```bash
 pnpm test:mac
 ```
 
-The last one builds real Mac apps and operates them, including one that crashes on purpose and one that was only just created.
+`test:web` operates a real page in the Chrome on your computer, without a window. The last one builds real Mac apps and operates them, including one that crashes on purpose and one that was only just created.
 
 ## Releasing
 
