@@ -1,6 +1,6 @@
 {
   "name": "@monk-studio/create-enso-app",
-  "version": "0.2.0",
+  "version": "0.2.1",
   "description": "Starts a new app on Enso, for iOS and macOS, with an Xcode project and tests",
   "keywords": [
     "enso",
