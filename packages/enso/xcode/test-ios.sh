@@ -9,4 +9,4 @@ xcodebuild -quiet -project "$name.xcodeproj" -scheme "$name" -configuration Debu
   -derivedDataPath "$out" SYMROOT="$out" OBJROOT="$out/parts" \
   SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) DRIVER' PRODUCT_BUNDLE_IDENTIFIER='$(inherited).test' CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM=
 export SIMULATOR
-APP="$out/Debug-iphonesimulator/$name.app" exec node_modules/.bin/vitest run --no-file-parallelism --testTimeout=60000 "$@"
+APP="$out/Debug-iphonesimulator/$name.app" exec node_modules/.bin/vitest run --no-file-parallelism --testTimeout=${TEST_TIMEOUT:-60000} "$@"

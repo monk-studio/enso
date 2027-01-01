@@ -117,7 +117,7 @@ export const phoneDriver = async (app: string, simulator: string, env: Record<st
   await new Promise<void>((ready) => server.listen(0, "127.0.0.1", ready))
   const { port } = server.address() as { port: number }
   const late = new AbortController()
-  const arrived = once(server, "connection", { signal: AbortSignal.any([late.signal, AbortSignal.timeout(60_000)]) })
+  const arrived = once(server, "connection", { signal: AbortSignal.any([late.signal, AbortSignal.timeout(Number(process.env.TEST_TIMEOUT ?? 60_000))]) })
   arrived.catch(() => {})
   const inside = Object.fromEntries(Object.entries({ ...env, DRIVER_PORT: String(port) }).map(([key, value]) => [`SIMCTL_CHILD_${key}`, value]))
   const { stdout } = await call("xcrun", ["simctl", "launch", "--terminate-running-process", simulator, id, ...args], { env: { ...process.env, ...inside } })
