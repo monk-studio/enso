@@ -6,7 +6,21 @@ Measured on 1 January 2027. Medians of 12 launches and 5 scrolling runs, taken i
 
 ## On an iPhone
 
-iPhone 17 Pro, iOS 27.3.1, 120 frames a second.
+iPhone 17 Pro, iOS 27.3.1, 120 frames a second. Shorter is better; scrolling fast is 10,000 points a second.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="chart-dark.svg">
+  <img src="chart-light.svg" width="880" alt="Bars for CPU, missed frames, main thread per frame, memory and launch. Enso is about level with UIKit, and ahead of SwiftUI and React Native's FlatList while scrolling. The numbers are in the table below.">
+</picture>
+
+- FlatList misses frames, at the higher speed one in six. The others miss one now and then, or none.
+- Enso needs about as much CPU as UIKit written by hand, and less than half of what SwiftUI needs. Against FlatList it is about a quarter at the lower speed, and 55% at the higher.
+- Enso launches as fast as FlatList and 12 ms ahead of SwiftUI. UIKit by hand is 9 ms ahead of Enso.
+- After scrolling, Enso, UIKit and SwiftUI take about the same memory; on the first screen Enso takes 3 to 6 MB more.
+- The iPhone stayed cool (`thermalState` nominal) in all runs, and nobody showed an empty row.
+
+<details>
+<summary>All the numbers</summary>
 
 | | UIKit | SwiftUI | **Enso** | RN FlatList |
 | --- | --- | --- | --- | --- |
@@ -29,15 +43,18 @@ iPhone 17 Pro, iOS 27.3.1, 120 frames a second.
 | After scrolling | 19 MB | 20 MB | **21 MB** | 113 MB |
 | **Launch**, the app's own part | 59 ms | 81 ms | **69 ms** | 70 ms |
 
-- FlatList misses frames, at the higher speed one in six. The others miss one now and then, or none.
-- Enso needs about as much CPU as UIKit written by hand, and less than half of what SwiftUI needs. Against FlatList it is about a quarter at the lower speed, and 55% at the higher.
-- Enso launches as fast as FlatList and 12 ms ahead of SwiftUI. UIKit by hand is 9 ms ahead of Enso.
-- After scrolling, Enso, UIKit and SwiftUI take about the same memory; on the first screen Enso takes 3 to 6 MB more.
-- The iPhone stayed cool (`thermalState` nominal) in all runs, and nobody showed an empty row.
+</details>
 
 ## In the simulator
 
 iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second.
+
+- On a fast core, a frame in Enso costs the main thread a little less than in UIKit written by hand, and a sixth to a fifth of what it costs in SwiftUI (medians).
+- Enso launches about as fast as UIKit: 16 ms ahead of FlatList, 67 ms ahead of SwiftUI.
+- Nobody showed an empty row.
+
+<details>
+<summary>All the numbers</summary>
 
 | | UIKit | SwiftUI | **Enso** | RN FlatList |
 | --- | --- | --- | --- | --- |
@@ -59,9 +76,7 @@ iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second.
 | After scrolling | 24 MB | 24 MB | **25 MB** | 111 MB |
 | **Launch**, the app's own part | 105 ms | 173 ms | **106 ms** | 122 ms |
 
-- On a fast core, a frame in Enso costs the main thread a little less than in UIKit written by hand, and a sixth to a fifth of what it costs in SwiftUI (medians).
-- Enso launches about as fast as UIKit: 16 ms ahead of FlatList, 67 ms ahead of SwiftUI.
-- Nobody showed an empty row.
+</details>
 
 ## What to know about these numbers
 
@@ -94,4 +109,10 @@ PROFILE=<a development profile for com.monk-studio.bench.* or *> ./phone.sh
 
 ```bash
 PHONE=<the iPhone's ID> node run.mjs
+```
+
+This draws the picture above again:
+
+```bash
+node chart.mjs
 ```
