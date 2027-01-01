@@ -11,7 +11,7 @@ import UIKit
 import CoreImage
 #endif
 
-/// Fetched images are kept on this machine. The URL carries the image's version, so a new image has a new URL and there is no need to ask whether one is fresh; those not seen for thirty days are deleted.
+/// Fetched images are kept on this machine. The URL carries the image's version, so a new image has a new URL and there is no need to ask whether one is fresh; those not seen for thirty days are deleted. So are the ones not seen for longest once all of them together are too large.
 private final class Kept {
   private let queue = DispatchQueue(label: "kept images", qos: .utility)
   private let folder: URL = {
@@ -22,9 +22,20 @@ private final class Kept {
     #endif
   }()
   private let month: TimeInterval = 30 * 86_400, day: TimeInterval = 86_400
+  /// In bytes. Whole photos from a camera soon add up. Going down further than the limit keeps this from happening again with the next image
+  private let most = 1 << 30, enough = 800 << 20
+  /// Written since it was last looked at how much there is
+  private var fresh = 0
   init() {
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
-    queue.async { [self] in for (url, seen, _) in all() where seen < Date().addingTimeInterval(-month) { try? FileManager.default.removeItem(at: url) } }
+    queue.async { [self] in for (url, seen, _) in all() where seen < Date().addingTimeInterval(-month) { try? FileManager.default.removeItem(at: url) }; trim() }
+  }
+  private func trim() {
+    fresh = 0
+    let all = all()
+    var total = all.reduce(0) { $0 + $1.2 }
+    guard total > most else { return }
+    for (url, _, size) in all.sorted(by: { $0.1 < $1.1 }) where total > enough { if (try? FileManager.default.removeItem(at: url)) != nil { total -= size } }
   }
   private func file(_ source: String) -> URL { folder.appendingPathComponent(SHA256.hash(data: Data(source.utf8)).map { String(format: "%02x", $0) }.joined()) }
   private func all() -> [(URL, Date, Int)] {
@@ -44,7 +55,7 @@ private final class Kept {
     }
     return data
   }
-  func write(_ source: String, _ data: Data) { queue.async { [self] in try? data.write(to: file(source), options: .atomic) } }
+  func write(_ source: String, _ data: Data) { queue.async { [self] in try? data.write(to: file(source), options: .atomic); fresh += data.count; if fresh > 100 << 20 { trim() } } }
   func size(_ done: @escaping (Int) -> Void) { queue.async { [self] in let bytes = all().reduce(0) { $0 + $1.2 }; DispatchQueue.main.async { done(bytes) } } }
   func clear(_ done: @escaping () -> Void) { queue.async { [self] in for (url, _, _) in all() { try? FileManager.default.removeItem(at: url) }; DispatchQueue.main.async(execute: done) } }
 }
