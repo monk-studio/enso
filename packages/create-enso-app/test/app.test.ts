@@ -9,6 +9,7 @@ import { text } from "node:stream/consumers"
 import { afterAll, beforeAll, expect, test } from "vitest"
 
 const name = "千年 App", root = mkdtempSync(join(tmpdir(), "create-enso-app-")), app = join(root, "new-app")
+const minutes = (n: number) => n * 60_000 * (process.env.CI ? 4 : 1) // GitHub's Macs are small; TEST_AT_ONCE=1 helps there too
 const fine = { code: 0, said: expect.any(String) }
 const run = async (command: string, args: string[], cwd = app, env = process.env) => {
   const child = spawn(command, args, { cwd, env: { ...env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] })
@@ -29,24 +30,24 @@ beforeAll(async () => {
   const [enso, create] = await Promise.all([packed("enso"), packed("create-enso-app")])
   await must("tar", ["-xzf", create, "-C", root], root)
   await must(process.execPath, [join(root, "package/index.js"), app, "--name", name, "--id", "dev.enso.new-app", "--enso", `file:${enso}`], root)
-}, 120_000)
+}, minutes(2))
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 test.concurrent.each(["check", "lint", "test", "build"])("pnpm %s", async (script) => {
   expect(await run("pnpm", [script])).toEqual(fine)
-}, 60_000)
+}, minutes(1))
 
 test.concurrent("Node can load Enso without any tool", async () => {
   expect(await run(process.execPath, ["-e", 'import("@monk-studio/enso/testing-system")'])).toEqual(fine)
-}, 60_000)
+}, minutes(1))
 
 test.concurrent("pnpm test:mac: the real Mac app passes the same tests", async () => {
   expect(await run("pnpm", ["test:mac"])).toEqual({ code: 0, said: expect.stringMatching(/Tests\s+1 passed/) })
-}, 180_000)
+}, minutes(3))
 
 test.concurrent("pnpm test:ios: so does the real iPhone app", async () => {
   expect(await run("pnpm", ["test:ios"])).toEqual({ code: 0, said: expect.stringMatching(/Tests\s+1 passed/) })
-}, 180_000)
+}, minutes(3))
 
 test.concurrent("the iPhone app builds, from an Xcode that was opened from the Dock", async () => {
   const { HOME, USER, SHELL, TMPDIR } = process.env, out = join(app, "build/ios")
@@ -54,7 +55,7 @@ test.concurrent("the iPhone app builds, from an Xcode that was opened from the D
     app, { HOME, USER, SHELL, TMPDIR, PATH: "/usr/bin:/bin:/usr/sbin:/sbin" })
   expect(built).toEqual(fine)
   expect(readFileSync(join(out, "Debug-iphonesimulator", `${name}.app`, "app.js"), "utf8")).toContain(name)
-}, 180_000)
+}, minutes(3))
 
 // Runs after the ones above, since it changes the app
 test("a Mac build after only TypeScript changed is signed again", async () => {
@@ -64,4 +65,4 @@ test("a Mac build after only TypeScript changed is signed again", async () => {
   await run("pnpm", ["test:mac"]) // its own test may look for the old words; what counts here is the build
   expect(readFileSync(join(bundle, "Contents/Resources/app.js"), "utf8")).toContain("One more")
   expect(await run("codesign", ["--verify", "--strict", bundle])).toEqual(fine)
-}, 180_000)
+}, minutes(3))

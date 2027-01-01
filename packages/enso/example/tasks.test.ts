@@ -51,7 +51,7 @@ test("adding, completing, filtering, deleting, and what is left the next time", 
   const again = await start()
   expect(idsWith(await until(again, "1 left", (t) => textOf(t).includes("1 left")), "done-")).toEqual(["done-1", "done-2"])
   await again.close()
-}, 30_000)
+})
 
 test.runIf(app && !process.env.SIMULATOR)("a real keyboard and a narrow window", async () => {
   const ui = await nativeDriver(app!)
@@ -63,4 +63,4 @@ test.runIf(app && !process.env.SIMULATOR)("a real keyboard and a narrow window",
   await ui.shot(join(import.meta.dirname, "build/mac-narrow.png"))
   expect(ui.logs).toEqual([])
   await ui.close()
-}, 30_000)
+})

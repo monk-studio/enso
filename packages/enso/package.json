@@ -70,8 +70,8 @@
     "check": "tsc && tsc -p tsconfig.native.json",
     "prepack": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run",
-    "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run example",
-    "test:ios": "example/build.sh ios-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh $DEVICE)} && SIMULATOR=$SIMULATOR APP=example/build/ios-test/Enso.app vitest run --no-file-parallelism example",
+    "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run --testTimeout=${TEST_TIMEOUT:-60000} example",
+    "test:ios": "example/build.sh ios-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh $DEVICE)} && SIMULATOR=$SIMULATOR APP=example/build/ios-test/Enso.app vitest run --no-file-parallelism --testTimeout=${TEST_TIMEOUT:-60000} example",
     "dev": "vite example --port 5199",
     "bench": "vite build bench && vite preview bench --port 5200"
   },

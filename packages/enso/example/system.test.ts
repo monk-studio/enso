@@ -15,4 +15,4 @@ test.each(app ? ["0", "1"] : ["0"])("what is not there is null, and the app's ow
   expect(findNode(tree, "something")!.text).toBe('something: "kept"')
   expect(findNode(tree, "own")!.text).toBe("OWN")
   await ui.close()
-}, 30_000)
+})

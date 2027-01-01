@@ -41,7 +41,7 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await until(ui, "the first page of all", (t) => t.text === "Places")
     await expect(ui.back()).rejects.toThrow("back is disabled")
     await ui.close()
-  }, 60_000)
+  })
 
   test("a long list exists only where it is looked at; rows pull, swipe and have menus", async () => {
     const ui = await start()
@@ -66,7 +66,7 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await ui.refresh("places-list")
     await clean(ui)
     await ui.close()
-  }, 60_000)
+  })
 
   test("the mini player, and what covers the screen", async () => {
     const ui = await start()
@@ -98,7 +98,7 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await ui.press("stop")
     await until(ui, "no mini player", (t) => !findNode(t, "mini"))
     await ui.close()
-  }, 60_000)
+  })
 
   test("rows are picked up by the handle and land where they are let go", async () => {
     const ui = await start()
@@ -115,7 +115,7 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await until(ui, "nothing left to save", (t) => findNode(t, "save")?.enabled === false)
     await clean(ui)
     await ui.close()
-  }, 60_000)
+  })
 
   test.skipIf(app && process.env.DEVICE !== "iPad")("with room for a sidebar, each tab under a heading shows a page of its own", async () => {
     const ui = await start("pad")
@@ -130,5 +130,5 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await ui.press("places")
     await until(ui, "the places again", (t) => t.text === "Places")
     await ui.close()
-  }, 60_000)
+  })
 })

@@ -40,7 +40,7 @@ describe.skipIf(process.env.APP && !phone)("a drawer", () => {
     await until(ui, "the list", (t) => !findNode(t, "name-1") && !!findNode(t, "harbour-Otaru"))
     await clean(ui)
     await ui.close()
-  }, 60_000)
+  })
 
   test.skipIf(pad)("typing sends it all the way up, and dragging it down takes the cursor away", async () => {
     const { ui } = await start()
@@ -57,7 +57,7 @@ describe.skipIf(process.env.APP && !phone)("a drawer", () => {
     await until(ui, "all of them", (t) => idsWith(t, "harbour-").length > 5)
     await clean(ui)
     await ui.close()
-  }, 60_000)
+  })
 
   test("a link opens its page, and the page can be shared", async () => {
     const { ui, pc, open } = await start()
@@ -74,7 +74,7 @@ describe.skipIf(process.env.APP && !phone)("a drawer", () => {
     }
     await clean(ui)
     await ui.close()
-  }, 60_000)
+  })
 
   test("with room for it, a card at the side", async () => {
     if (app && !pad) return
@@ -86,7 +86,7 @@ describe.skipIf(process.env.APP && !phone)("a drawer", () => {
     await shot(ui, "card")
     await clean(ui)
     await ui.close()
-  }, 60_000)
+  })
 
   test.skipIf(app)("the text size and iCloud reach the app", async () => {
     const pc = computer(), ui = await memoryDriver([drawerDemo], pc.layer, { width: 402, height: 874 })

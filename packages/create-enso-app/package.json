@@ -31,7 +31,7 @@
   "scripts": {
     "check": "tsc",
     "test": "vitest run --dir test create",
-    "test:mac": "vitest run --dir test app"
+    "test:mac": "vitest run --dir test --maxConcurrency=${TEST_AT_ONCE:-5} app"
   },
   "devDependencies": {
     "@types/node": "^26.6.12",

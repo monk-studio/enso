@@ -8,4 +8,4 @@ xcodebuild -quiet -project "$name.xcodeproj" -scheme "$name" -configuration Debu
   -derivedDataPath "$out" SYMROOT="$out" OBJROOT="$out/parts" \
   SWIFT_ACTIVE_COMPILATION_CONDITIONS='$(inherited) DRIVER' PRODUCT_BUNDLE_IDENTIFIER='$(inherited).test' \
   CODE_SIGN_STYLE=Manual CODE_SIGN_IDENTITY=- DEVELOPMENT_TEAM= ENABLE_APP_SANDBOX=NO
-APP="$out/Debug/$name.app/Contents/MacOS/$name" exec node_modules/.bin/vitest run "$@"
+APP="$out/Debug/$name.app/Contents/MacOS/$name" exec node_modules/.bin/vitest run --testTimeout=60000 "$@"

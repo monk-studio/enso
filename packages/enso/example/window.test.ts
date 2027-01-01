@@ -45,7 +45,7 @@ describe.skipIf(process.env.SIMULATOR)("a window up to its top edge", () => {
     }
     await clean(ui)
     await ui.close()
-  }, 30_000)
+  })
 
   test.runIf(app)("Return submits where there is something to submit, and starts a new line elsewhere", async () => {
     const ui = await start()
@@ -56,7 +56,7 @@ describe.skipIf(process.env.SIMULATOR)("a window up to its top edge", () => {
     expect(idsWith(await ui.tree(), "note-")).toHaveLength(2)
     await clean(ui)
     await ui.close()
-  }, 30_000)
+  })
 
   test("the line between two parts is dragged, within limits, and goes away with the part beside it", async () => {
     const ui = await start()
@@ -79,7 +79,7 @@ describe.skipIf(process.env.SIMULATOR)("a window up to its top edge", () => {
     await ui.press("details")
     await until(ui, "both again", (t) => !!findNode(t, "beside") && Math.abs((findNode(t, "divide")!.value as number) - 0.5) < 0.01)
     await ui.close()
-  }, 30_000)
+  })
 
   test.runIf(app)("content reaches the top edge, and the sidebar's stays clear of the window's buttons", async () => {
     const ui = await start()
@@ -87,5 +87,5 @@ describe.skipIf(process.env.SIMULATOR)("a window up to its top edge", () => {
     expect((await box(ui, "count"))[1]).toBeGreaterThan(28)
     expect((await box(ui, "details"))[1]).toBeLessThan(20)
     await ui.close()
-  }, 30_000)
+  })
 })
