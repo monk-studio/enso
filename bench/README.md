@@ -47,10 +47,11 @@ iPhone 17 Pro, iOS 27.3.1, 120 frames a second. Shorter is better; scrolling fas
 
 ## In the simulator
 
-iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second.
+iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second, with JavaScriptCore's JIT, as it is by default there.
 
 - On a fast core, a frame in Enso costs the main thread a little less than in UIKit written by hand, and a sixth to a fifth of what it costs in SwiftUI (medians).
-- Enso launches about as fast as UIKit: 16 ms ahead of FlatList, 67 ms ahead of SwiftUI.
+- Enso launches about as fast as UIKit: 16 ms ahead of FlatList, 66 ms ahead of SwiftUI.
+- It takes 8 to 12 MB more memory than UIKit and SwiftUI. 5 to 6 MB of that is the JIT, which an iPhone does not have.
 - Nobody showed an empty row.
 
 <details>
@@ -59,22 +60,23 @@ iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second.
 | | UIKit | SwiftUI | **Enso** | RN FlatList |
 | --- | --- | --- | --- | --- |
 | **Scrolling**, 3,000 points a second | | | | |
-| Main thread per frame on a fast core, median | 0.8 ms | 3.4 ms | **0.7 ms** | 1.9 ms |
-| 95th percentile | 1.1 ms | 4.0 ms | **0.9 ms** | 3.9 ms |
-| Main thread per frame on whichever core, median | 2.3 ms | 4.7 ms | **2.2 ms** | 2.8 ms |
-| 95th percentile | 3.5 ms | 6.0 ms | **3.3 ms** | 5.1 ms |
-| CPU, all threads | 13% | 24% | **13%** | 30% |
+| Main thread per frame on a fast core, median | 0.8 ms | 3.2 ms | **0.6 ms** | 1.9 ms |
+| 95th percentile | 1.1 ms | 4.0 ms | **1.0 ms** | 4.2 ms |
+| Main thread per frame on whichever core, median | 1.4 ms | 4.3 ms | **1.6 ms** | 2.9 ms |
+| 95th percentile | 3.1 ms | 5.8 ms | **2.9 ms** | 4.9 ms |
+| CPU, all threads | 10% | 23% | **10%** | 27% |
+| Missed frames, of 180 | 0 | 0 | **0** | 0 |
 | **Scrolling**, 10,000 points a second | | | | |
-| Main thread per frame on a fast core, median | 1.3 ms | 6.6 ms | **1.1 ms** | 2.2 ms |
-| 95th percentile | 1.7 ms | 8.5 ms | **1.4 ms** | 16.5 ms |
-| Main thread per frame on whichever core, median | 2.9 ms | 6.9 ms | **2.6 ms** | 3.4 ms |
-| 95th percentile | 4.3 ms | 8.8 ms | **4.0 ms** | 16.5 ms |
-| CPU, all threads | 17% | 41% | **17%** | 46% |
-| Missed frames in 3 seconds | 0 | 0 | **0** | 1 |
+| Main thread per frame on a fast core, median | 1.4 ms | 6.9 ms | **1.2 ms** | 2.2 ms |
+| 95th percentile | 1.8 ms | 8.9 ms | **1.4 ms** | 16.7 ms |
+| Main thread per frame on whichever core, median | 2.3 ms | 6.7 ms | **2.3 ms** | 3.9 ms |
+| 95th percentile | 4.0 ms | 8.6 ms | **3.8 ms** | 17.3 ms |
+| CPU, all threads | 14% | 40% | **15%** | 46% |
+| Missed frames, of 180 | 0 | 0 | **0** | 7 |
 | **Memory** | | | | |
-| On the first screen | 16 MB | 20 MB | **23 MB** | 52 MB |
-| After scrolling | 24 MB | 24 MB | **25 MB** | 111 MB |
-| **Launch**, the app's own part | 105 ms | 173 ms | **106 ms** | 122 ms |
+| On the first screen | 17 MB | 20 MB | **28 MB** | 52 MB |
+| After scrolling | 24 MB | 23 MB | **31 MB** | 125 MB |
+| **Launch**, the app's own part | 102 ms | 170 ms | **104 ms** | 120 ms |
 
 </details>
 
@@ -82,7 +84,7 @@ iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second.
 
 - **The simulator runs on a Mac.** It compares the four with each other; for how fast they are, see the iPhone. At 120 Hz most frames bring no new row, so the median says little there, and the table has the mean.
 - **The main thread is measured twice.** An M1 Max and an iPhone have fast and slow cores, and an app with little to do is often put on a slow one, so its times say as much about the core as about the app: on the iPhone, the same work takes Enso about nine times as long there. For the rows on a fast core, every app gets one more thread that only counts ([`shared/busy.c`](shared/busy.c)), which keeps it there. Everything else in the tables is without it, as the system does it for any app.
-- **JIT is off for Enso** (`JSC_useJIT=0`). In the simulator JavaScriptCore would have one, on an iPhone it does not. React Native's Hermes has none anywhere.
+- **The JIT is on in the simulator and not on the iPhone**, because that is how it is for anybody who develops and for anybody who uses the app. Measured with and without, it makes next to no difference to Enso's times, and takes 5 to 6 MB. React Native's Hermes has none anywhere.
 - **Launch leaves out the time the system takes to load the app** (`load ms` in the output): on the iPhone 8 to 9 ms, and 12 for React Native; in the simulator between 250 and 300 for all of them. An app that links StoreKit takes 1.4 s longer to load in the simulator, and 3 ms longer on the Mac; on an iPhone it has not been measured.
 - Enso builds only the rows that show before the first screen, and the spare ones above and below right after it. `FlatList` is told to begin with 14 rows, which fill the screen.
 - An app is launched when its rows can be seen in the pixels, not when they are in their places: `FlatList` has them there some 15 ms earlier.

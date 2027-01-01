@@ -8,8 +8,7 @@ import { setTimeout as sleep } from "node:timers/promises"
 const device = process.env.DEVICE, phone = process.env.PHONE, out = phone ? "build/phone" : "build", [launches, scrolls] = [process.argv[2] ?? 12, process.argv[3] ?? 5].map(Number)
 const all = ["uikit", "swiftui", "enso", "rn"], versions = process.argv.length > 4 ? process.argv.slice(4) : all, runs = Object.fromEntries(versions.map((v) => [v, { launch: [], scroll: [], fast: [] }]))
 const simctl = (...args) => sh("xcrun", ["simctl", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env })
-// On an iPhone, JavaScriptCore has no JIT; in the simulator it would
-const env = { ...process.env, SIMCTL_CHILD_JSC_useJIT: "0" }
+const env = { ...process.env }
 const devicectl = (...args) => sh("xcrun", ["devicectl", "device", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "pipe"] })
 
 /** With busy, it runs on the fast cores all the time (see shared/busy.c); that is for the main thread's times, and its CPU says nothing */
