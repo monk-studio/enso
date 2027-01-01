@@ -2,9 +2,9 @@
 // it works only through the few operations of Host. DOM, AppKit and UIKit each implement one.
 
 import { Context, Effect, Exit, Scope } from "effect"
-import { forker, forkWith, watch } from "./core"
-import { fault, locate, type Where } from "./faults"
-import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal"
+import { forker, forkWith, watch } from "./core.js"
+import { fault, locate, type Where } from "./faults.js"
+import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal.js"
 
 // ---- Host interface: this is all a new platform has to implement ----
 

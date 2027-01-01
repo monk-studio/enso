@@ -1,0 +1,7 @@
+{
+  // What runs in a native app. JavaScriptCore is only the language, so using something browsers add (URL, fetch, document) is an error here
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "lib": ["ESNext"], "types": [] },
+  "include": ["src/native.ts", "src/kit.ts", "src/mac.ts", "src/phone.ts", "src/system.ts", "src/native-globals.d.ts"],
+  "exclude": []
+}

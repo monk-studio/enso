@@ -1,10 +1,10 @@
 // Host for the web, plus h, which only the web has (writes HTML tags directly).
 
 import { Context, Effect, Layer, type Scope } from "effect"
-import { type Child as NodeChild, element, type ErrorOf, type HandlerNeeds, Host, type HostOps, type NeedsOf, UINode } from "./render"
-import { type Read } from "./signal"
-import { run, watch } from "./core"
-import { fault, type Report, sendFaultsTo } from "./faults"
+import { type Child as NodeChild, element, type ErrorOf, type HandlerNeeds, Host, type HostOps, type NeedsOf, UINode } from "./render.js"
+import { type Read } from "./signal.js"
+import { run, watch } from "./core.js"
+import { fault, type Report, sendFaultsTo } from "./faults.js"
 
 const tree: Pick<HostOps, "insert" | "remove"> = {
   insert: (parent: Element, child: ChildNode, before?: ChildNode) => void parent.insertBefore(child, before ?? null),

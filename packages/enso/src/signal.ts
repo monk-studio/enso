@@ -1,6 +1,6 @@
 // Reactive core: reads are recorded, writes notify.
 
-import { fault, type Where } from "./faults"
+import { fault, type Where } from "./faults.js"
 
 export type Read<A> = () => A
 export interface Signal<A> extends Read<A> {

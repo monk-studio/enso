@@ -3,13 +3,13 @@
 
 import "./native-env"
 import { Effect, Fiber, Layer, type Scope } from "effect"
-import { run } from "./core"
-import { fault, sendFaultsTo } from "./faults"
-import { Kit } from "./kit"
-import { Mac } from "./mac"
-import { Phone } from "./phone"
-import { Host, type HostOps } from "./render"
-import { Bundled, Cloud, Database, DatabaseFailure, Defaults, Files, Http, HttpFailure, Network, Notifier, Pictures, type Plain, Secrets, Shell, Storage } from "./system"
+import { run } from "./core.js"
+import { fault, sendFaultsTo } from "./faults.js"
+import { Kit } from "./kit.js"
+import { Mac } from "./mac.js"
+import { Phone } from "./phone.js"
+import { Host, type HostOps } from "./render.js"
+import { Bundled, Cloud, Database, DatabaseFailure, Defaults, Files, Http, HttpFailure, Network, Notifier, Pictures, type Plain, Secrets, Shell, Storage } from "./system.js"
 
 interface Bridge {
   readonly platform: string

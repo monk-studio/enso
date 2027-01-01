@@ -1,8 +1,8 @@
 // Core: signals + Effect's Scope. No DOM here; with another rendering layer it can drive a canvas or a game scene.
 
 import { Cause, type Context, Effect, Fiber, type Layer, Queue, Scope, Stream } from "effect"
-import { fault, type FaultKind } from "./faults"
-import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal"
+import { fault, type FaultKind } from "./faults.js"
+import { type Read, type Signal, signal, watch as unsafeWatch } from "./signal.js"
 
 // ---- Signal ⇄ Stream: the only way in and out of the outside world ----
 

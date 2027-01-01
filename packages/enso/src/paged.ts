@@ -1,8 +1,8 @@
 // Paged list: the total is known up front, and content is fetched wherever you scroll to. Parts that fly past are never requested.
 
 import { Effect, type Scope } from "effect"
-import { forker } from "./core"
-import { type Read, signal } from "./signal"
+import { forker } from "./core.js"
+import { type Read, signal } from "./signal.js"
 
 export interface Page<A> { readonly items: ReadonlyArray<A>; readonly total: number }
 export interface Paged<A, E = never> {

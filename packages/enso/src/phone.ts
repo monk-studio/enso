@@ -2,12 +2,12 @@
 // so building it for the web or the Mac is a type error. "Phone" means the iPad too.
 
 import { Context } from "effect"
-import { type Built as Made, type Handler, maker, type Value } from "./controls"
-import type { IconButtonProps, Menu, PanelProps, ToolbarAction } from "./kit"
-import type { Child, HostOps } from "./render"
-import type { BoxProps, ButtonProps, Color } from "./ui"
+import { type Built as Made, type Handler, maker, type Value } from "./controls.js"
+import type { IconButtonProps, Menu, PanelProps, ToolbarAction } from "./kit.js"
+import type { Child, HostOps } from "./render.js"
+import type { BoxProps, ButtonProps, Color } from "./ui.js"
 
-export * from "./kit"
+export * from "./kit.js"
 
 export class Phone extends Context.Service<Phone, HostOps>()("enso/Phone") {}
 type Built<P, C extends ReadonlyArray<unknown> = []> = Made<Phone, P, C>

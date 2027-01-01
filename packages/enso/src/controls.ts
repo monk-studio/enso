@@ -1,8 +1,8 @@
 // How a platform's controls are made. kit.ts, mac.ts and phone.ts only say which ones there are and what they take.
 
 import { Context, Effect, type Scope } from "effect"
-import { type Child, element, type ErrorOf, type HandlerNeeds, type Host, type HostOps, type NeedsOf, type UINode } from "./render"
-import type { Read } from "./signal"
+import { type Child, element, type ErrorOf, type HandlerNeeds, type Host, type HostOps, type NeedsOf, type UINode } from "./render.js"
+import type { Read } from "./signal.js"
 
 export type Value<A> = A | Read<A>
 export type Handler<A> = (payload: A) => void | Effect.Effect<unknown, never, any>

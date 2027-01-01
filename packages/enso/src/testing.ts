@@ -2,10 +2,10 @@
 // so the same scenario runs unchanged on both.
 
 import { Effect, Exit, Layer, Scope } from "effect"
-import { Kit } from "./kit"
-import { Mac } from "./mac"
-import { Phone } from "./phone"
-import { Host, type HostOps, mount, type View } from "./render"
+import { Kit } from "./kit.js"
+import { Mac } from "./mac.js"
+import { Phone } from "./phone.js"
+import { Host, type HostOps, mount, type View } from "./render.js"
 
 export interface Node {
   readonly type: string

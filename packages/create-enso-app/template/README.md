@@ -12,7 +12,7 @@ pnpm install
 | `open "__NAME__.xcodeproj"` | The Mac and iPhone app. Choose which next to the Run button; every build bundles the TypeScript too |
 | `pnpm check && pnpm lint && pnpm test` | Types, lint, and the app operated in memory |
 | `pnpm test:mac`, `pnpm test:ios` | The same tests on the real app: on this Mac, and in a simulator made for it (`IPAD=1` for an iPad) |
-| `pnpm update @monk-studio/enso` | The latest Enso, its Swift included |
+| `pnpm update --latest @monk-studio/enso` | The newest Enso, its Swift included. `CHANGELOG.md` in `node_modules/@monk-studio/enso` says what an app has to change |
 
 ## What is where
 
@@ -23,5 +23,6 @@ pnpm install
 
 ## Before the first release
 
+- Bundle ID: if it still begins with `com.example`, choose your own in Xcode, under Signing & Capabilities. It cannot change once the app is out.
 - Icon: `native/Assets.xcassets`.
 - Signing: choose the team in Xcode, under Signing & Capabilities. The Mac App Store also wants App Sandbox there, with outgoing connections if the app uses the network.

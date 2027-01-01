@@ -1,15 +1,15 @@
 # create-enso-app
 
 ```bash
-pnpm dlx "git+ssh://git@github.com/monk-studio/enso.git#main&path:/packages/create-enso-app" my-app
+pnpm create @monk-studio/enso-app my-app
 ```
 
-This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode project that needs no further setup, and tests that run in memory, on the real Mac app and on the real iPhone app.
+It needs Node.js, pnpm and, for the native app, Xcode 27 or later. This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode project that needs no further setup, and tests that run in memory, on the real Mac app and on the real iPhone app.
 
 | Option | |
 | --- | --- |
 | `--name "My App"` | What people see, in any language. Otherwise it comes from the folder's name |
-| `--id com.example.app` | Bundle ID. Otherwise `com.monk-studio.<folder>` |
+| `--id com.example.app` | Bundle ID. Otherwise `com.example.<folder>`, to be changed before the first release |
 | `--enso file:/path/to/enso/packages/enso` | Another copy of Enso, to work on both at once |
 | `--no-install` | Only write the files |
 
@@ -23,4 +23,4 @@ This makes the folder `my-app`: one app for the web, macOS and iOS, an Xcode pro
 
 ## Checking
 
-`pnpm test` checks what gets written. `pnpm test:mac` creates an app, runs its own checks and tests, and operates the real Mac and iPhone apps.
+`pnpm test` checks what gets written. `pnpm test:mac` packs both packages as npm would get them, creates an app from those, runs its own checks and tests, and operates the real Mac and iPhone apps.

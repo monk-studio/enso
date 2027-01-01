@@ -6,7 +6,7 @@ import { createServer, type Socket } from "node:net"
 import { join } from "node:path"
 import type { Readable, Writable } from "node:stream"
 import { promisify } from "node:util"
-import { type Driver, flatten, type Node } from "./testing"
+import { type Driver, flatten, type Node } from "./testing.js"
 
 export interface NativeDriver extends Driver {
   /** pane: capture the frontmost dialog instead of the main window */

@@ -1,0 +1,35 @@
+# A tag such as v0.2.0 puts that version on npm and GitHub. npm knows this file by its name and takes what it sends without a token (README.md, Releasing)
+name: Release
+on:
+  push:
+    tags: ["v*"]
+permissions:
+  contents: read
+jobs:
+  check:
+    uses: ./.github/workflows/check.yml
+  publish:
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: write # the release on GitHub
+      id-token: write # says to npm who this is
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: pnpm/action-setup@73e46992e05b19abd31f2f3c20e0e7370d762115 # v6.1.1
+      - uses: actions/setup-node@8fccf151e3ba8038c300f83b40c8fd1e94f9c5ce # v7.2.0
+        with:
+          node-version: 26
+          package-manager-cache: false
+      - run: pnpm install --frozen-lockfile
+      - name: The tag, the packages and the changelog name the same version
+        run: |
+          version=${GITHUB_REF_NAME#v}
+          [ "$(node -p 'require("./packages/enso/package.json").version')" = "$version" ]
+          awk -v title="## $version" '$0 == title { on = 1; next } /^## / { on = 0 } on' packages/enso/CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q '[^[:space:]]' "$RUNNER_TEMP/notes.md"
+      - run: sh scripts/publish.sh
+      - run: gh release create "$GITHUB_REF_NAME" --verify-tag --title "Enso ${GITHUB_REF_NAME#v}" --notes-file "$RUNNER_TEMP/notes.md"
+        env:
+          GH_TOKEN: ${{ github.token }}

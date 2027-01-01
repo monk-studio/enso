@@ -2,12 +2,12 @@
 // so building it for the web is a type error. What only one of the two has is in mac.ts and phone.ts.
 
 import { Context, Effect, type Scope, Stream } from "effect"
-import { type Built as Made, type Handler, maker, type Value } from "./controls"
-import { changes, forker, memo, watch } from "./core"
-import { edgePull, grid, type GridOptions, occupant, shifted } from "./grid"
-import { type Child, each, type Host, type HostOps, type UINode, type View, when } from "./render"
-import { computed, type Read, type Signal, signal } from "./signal"
-import type { BoxProps, Color, InputProps, TextSize } from "./ui"
+import { type Built as Made, type Handler, maker, type Value } from "./controls.js"
+import { changes, forker, memo, watch } from "./core.js"
+import { edgePull, grid, type GridOptions, occupant, shifted } from "./grid.js"
+import { type Child, each, type Host, type HostOps, type UINode, type View, when } from "./render.js"
+import { computed, type Read, type Signal, signal } from "./signal.js"
+import type { BoxProps, Color, InputProps, TextSize } from "./ui.js"
 
 export class Kit extends Context.Service<Kit, HostOps>()("enso/Kit") {}
 

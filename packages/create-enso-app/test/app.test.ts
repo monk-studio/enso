@@ -1,7 +1,8 @@
-// Creates an app the way a person would and puts it to use: its own checks and tests, on the web, the Mac and the iPhone. macOS only.
+// Creates an app the way a person would, from the packages that npm would get, and puts it to use: its own checks and tests, on the web, the Mac and
+// the iPhone. macOS only.
 // Xcode has to build it: Apple's own library reads project files that Xcode then refuses
 import { spawn } from "node:child_process"
-import { mkdtempSync, readFileSync, rmSync, writeFileSync } from "node:fs"
+import { mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { tmpdir } from "node:os"
 import { join } from "node:path"
 import { text } from "node:stream/consumers"
@@ -15,14 +16,28 @@ const run = async (command: string, args: string[], cwd = app, env = process.env
   const [out, err] = await Promise.all([text(child.stdout), text(child.stderr)])
   return { code: await ended, said: (out + err).slice(-6000) }
 }
-beforeAll(async () => {
-  const { code, said } = await run(process.execPath, [join(import.meta.dirname, "../index.js"), app, "--name", name, "--id", "dev.enso.new-app", "--enso", `file:${join(import.meta.dirname, "../../enso")}`], root)
+const must = async (...args: Parameters<typeof run>) => {
+  const { code, said } = await run(...args)
   if (code !== 0) throw new Error(said)
+}
+const packed = async (folder: string) => {
+  const to = join(root, folder)
+  await must("pnpm", ["pack", "--pack-destination", to], join(import.meta.dirname, "../..", folder))
+  return join(to, readdirSync(to).find((file) => file.endsWith(".tgz"))!)
+}
+beforeAll(async () => {
+  const [enso, create] = await Promise.all([packed("enso"), packed("create-enso-app")])
+  await must("tar", ["-xzf", create, "-C", root], root)
+  await must(process.execPath, [join(root, "package/index.js"), app, "--name", name, "--id", "dev.enso.new-app", "--enso", `file:${enso}`], root)
 }, 120_000)
 afterAll(() => rmSync(root, { recursive: true, force: true }))
 
 test.concurrent.each(["check", "lint", "test", "build"])("pnpm %s", async (script) => {
   expect(await run("pnpm", [script])).toEqual(fine)
+}, 60_000)
+
+test.concurrent("Node can load Enso without any tool", async () => {
+  expect(await run(process.execPath, ["-e", 'import("@monk-studio/enso/testing-system")'])).toEqual(fine)
 }, 60_000)
 
 test.concurrent("pnpm test:mac: the real Mac app passes the same tests", async () => {

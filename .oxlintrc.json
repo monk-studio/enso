@@ -24,7 +24,7 @@
       "rules": {
         "no-restricted-imports": ["error", {
           "patterns": [{
-            "group": ["*", "!effect", "!effect/**", "!./signal", "!./core", "!./render", "!./faults", "!./paged"],
+            "group": ["*", "!effect", "!effect/**", "!./signal.js", "!./core.js", "!./render.js", "!./faults.js", "!./paged.js"],
             "message": "The core imports only itself and Effect: no controls, no platform."
           }]
         }]

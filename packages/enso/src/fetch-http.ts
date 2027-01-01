@@ -1,6 +1,6 @@
 // HTTP on top of fetch: for the web and for tests.
 import { Effect, Layer } from "effect"
-import { Http, HttpFailure } from "./system"
+import { Http, HttpFailure } from "./system.js"
 
 export const FetchHttp = Layer.succeed(Http, {
   send: ({ url, timeout = 10_000, ...rest }) => Effect.tryPromise({

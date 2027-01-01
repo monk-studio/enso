@@ -1,8 +1,8 @@
 // Cross-platform controls: a component written with only these runs on the web, macOS and iOS.
 
 import { Context, Effect, type Scope } from "effect"
-import { type Child, element, type ErrorOf, type HandlerNeeds, Host, type NeedsOf, type UINode } from "./render"
-import type { Read } from "./signal"
+import { type Child, element, type ErrorOf, type HandlerNeeds, Host, type NeedsOf, type UINode } from "./render.js"
+import type { Read } from "./signal.js"
 
 type Value<A> = A | Read<A>
 type Handler<A> = (payload: A) => void | Effect.Effect<unknown, never, any>

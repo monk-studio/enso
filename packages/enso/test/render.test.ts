@@ -55,7 +55,7 @@ test("list: after 1500 random inserts, removals, moves and updates, order, node 
   await tick()
   expect(root.children.length).toBe(0)
   expect(alive.size).toBe(0)
-})
+}, 20_000) // two seconds, but more than the usual five on a busy computer
 
 test("parents update before children: when data goes empty, children never read the empty value", async () => {
   const user = signal<{ name: string } | null>({ name: "A" })

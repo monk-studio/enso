@@ -1,13 +1,33 @@
 {
   "name": "@monk-studio/create-enso-app",
   "version": "0.1.0",
-  "description": "Starts a new app on Enso: web, macOS and iOS, with an Xcode project and tests",
-  "private": true,
+  "description": "Starts a new app on Enso, for iOS and macOS, with an Xcode project and tests",
+  "keywords": [
+    "enso",
+    "ios",
+    "macos",
+    "template",
+    "xcode",
+    "typescript"
+  ],
+  "homepage": "https://github.com/monk-studio/enso",
   "license": "MIT",
-  "repository": { "type": "git", "url": "git+ssh://git@github.com/monk-studio/enso.git", "directory": "packages/create-enso-app" },
+  "repository": {
+    "type": "git",
+    "url": "git+https://github.com/monk-studio/enso.git",
+    "directory": "packages/create-enso-app"
+  },
   "type": "module",
-  "bin": { "create-enso-app": "./index.js" },
-  "files": ["index.js", "template"],
+  "bin": {
+    "create-enso-app": "./index.js"
+  },
+  "files": [
+    "index.js",
+    "template"
+  ],
+  "publishConfig": {
+    "access": "public"
+  },
   "scripts": {
     "check": "tsc",
     "test": "vitest run --dir test create",

@@ -45,7 +45,20 @@ Between the framework and a platform there are only four operations: create, set
 
 ## Using it in an app
 
-[`create-enso-app`](../create-enso-app) sets up everything. The app's `main.swift` is one line; the window, the menus and the scene are in `native/App.swift`:
+```bash
+pnpm create @monk-studio/enso-app my-app
+```
+
+That sets up everything ([`create-enso-app`](../create-enso-app)). TypeScript and Swift come in one package, so they always fit together: `pnpm update --latest @monk-studio/enso` brings both, and [the changelog](CHANGELOG.md) says what an app has to change.
+
+pnpm takes a new version of anything only once it is a day old, and `pnpm update` says nothing about one it holds back. An app that wants Enso's at once says so in its `pnpm-workspace.yaml`:
+
+```yaml
+minimumReleaseAgeExclude:
+  - "@monk-studio/*"
+```
+
+The app's `main.swift` is one line; the window, the menus and the scene are in `native/App.swift`:
 
 ```swift
 EnsoApp(size: CGSize(width: 480, height: 560)).run()
@@ -61,7 +74,7 @@ When a Mac app quits, every Scope is closed first. An iOS app in the background 
 
 An Enso version can replace an app that was written in SwiftUI: keep the bundle id, and Enso takes over the scene that iOS remembers from the old version. (Replacing a UIKit app has not been tried.) Check that by installing the new build over the old one; a fresh install does not show it.
 
-With pnpm, the files in an app's `node_modules/@monk-studio/enso` are hard links: what an editor saves in place here is there at once. After a new file, or a tool that replaces files, run `pnpm update @monk-studio/enso`; `pnpm install`, even with `--force`, does not notice.
+To work on Enso and an app at once, give the app this folder instead of a version: `"@monk-studio/enso": "file:../enso/packages/enso"`. It then uses the sources as they are, without a build. With pnpm, the files in its `node_modules/@monk-studio/enso` are hard links: what an editor saves in place here is there at once. After a new file, or a tool that replaces files, run `pnpm update @monk-studio/enso`; `pnpm install`, even with `--force`, does not notice.
 
 Finer Mac has an Xcode project like that, but is older and still uses npm:
 

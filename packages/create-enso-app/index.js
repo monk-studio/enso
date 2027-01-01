@@ -9,8 +9,8 @@ import { parseArgs } from "node:util"
 const usage = `Usage: create-enso-app <folder> [options]
 
   --name <name>    What people see, such as "My App". Otherwise it comes from the folder's name
-  --id <id>        Bundle ID. Otherwise com.monk-studio.<folder>
-  --enso <where>   Another copy of Enso than the one on GitHub, such as file:/path/to/enso/packages/enso
+  --id <id>        Bundle ID. Otherwise com.example.<folder>
+  --enso <where>   Another Enso than the one on npm, such as file:/path/to/enso/packages/enso
   --no-install     Only write the files`
 
 /** @type {(why: string) => never} */
@@ -32,7 +32,7 @@ if (!/^[a-z][a-z0-9]*(-[a-z0-9]+)*$/.test(slug)) stop(`The folder's name also na
 const name = values.name ?? slug.split("-").map((word) => word[0].toUpperCase() + word.slice(1)).join(" ")
 // It goes into JSON, HTML, file names and shell commands, so nothing that means something there
 if (!/^[\p{L}\p{N}]([\p{L}\p{M}\p{N} _-]*[\p{L}\p{M}\p{N}])?$/u.test(name)) stop(`A name takes letters and digits of any language, spaces, "-" and "_": ${name}`)
-const id = values.id ?? `com.monk-studio.${slug}`
+const id = values.id ?? `com.example.${slug}`
 if (!/^[A-Za-z0-9-]+(\.[A-Za-z0-9-]+)+$/.test(id)) stop(`A bundle ID looks like com.example.app: ${id}`)
 if (existsSync(folder) && readdirSync(folder).length) stop(`There is already something in ${folder}`)
 
@@ -40,8 +40,10 @@ cpSync(join(import.meta.dirname, "template"), folder, { recursive: true })
 // In the template, npm would leave .gitignore out of the package, and this repository's own lint would trip over the other
 for (const file of ["gitignore", "oxlintrc.json"]) renameSync(join(folder, `_${file}`), join(folder, `.${file}`))
 renameSync(join(folder, "__NAME__.xcodeproj"), join(folder, `${name}.xcodeproj`))
+// Both are released together, with the same version
+const { version } = JSON.parse(readFileSync(join(import.meta.dirname, "package.json"), "utf8"))
 /** @type {Record<string, string>} */
-const words = { __NAME__: name, __SLUG__: slug, __ID__: id, __ENSO__: values.enso ?? "github:monk-studio/enso#main&path:/packages/enso" }
+const words = { __NAME__: name, __SLUG__: slug, __ID__: id, __ENSO__: values.enso ?? `^${version}` }
 for (const file of readdirSync(folder, { recursive: true, withFileTypes: true })) {
   if (!file.isFile()) continue
   const path = join(file.parentPath, file.name), text = readFileSync(path, "utf8")

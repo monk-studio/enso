@@ -18,8 +18,8 @@ const json = (file: string) => JSON.parse(readFileSync(join(import.meta.dirname,
 test("the folder's name becomes the other names", () => {
   expect(create("my-app").status).toBe(0)
   expect(files("my-app")).toEqual(expect.arrayContaining([".gitignore", ".oxlintrc.json", "My App.xcodeproj/project.xcproj", "app/app.ts"]))
-  expect(JSON.parse(read("my-app/package.json"))).toMatchObject({ name: "my-app", dependencies: { "@monk-studio/enso": "github:monk-studio/enso#main&path:/packages/enso" } })
-  expect(read("my-app/My App.xcodeproj/project.xcproj")).toContain('"PRODUCT_BUNDLE_IDENTIFIER": "com.monk-studio.my-app"')
+  expect(JSON.parse(read("my-app/package.json"))).toMatchObject({ name: "my-app", dependencies: { "@monk-studio/enso": `^${json("../package.json").version}` } })
+  expect(read("my-app/My App.xcodeproj/project.xcproj")).toContain('"PRODUCT_BUNDLE_IDENTIFIER": "com.example.my-app"')
 })
 
 test("names and places can be given, and nothing is left to fill in", () => {
@@ -50,6 +50,10 @@ test("leaves a folder alone that has something in it", () => {
   writeFileSync(join(root, "taken/notes.txt"), "mine")
   expect(create("taken")).toMatchObject({ status: 1, said: expect.stringContaining("already something") })
   expect(files("taken")).toEqual(["notes.txt"])
+})
+
+test("has the same version as Enso, since new apps ask for that one", () => {
+  expect(json("../package.json").version).toBe(json("../../enso/package.json").version)
 })
 
 test("new apps start with the versions Enso itself is tested with", () => {

@@ -2,13 +2,13 @@
 // so building it for the web or iOS is a type error.
 
 import { Context, Effect, type Scope } from "effect"
-import { type Built as Made, type Handler, maker, type Value } from "./controls"
-import { bar, type Kit, type Menu, panel, type PanelProps, type ToolbarAction } from "./kit"
-import { type Child, type Host, type HostOps, type UINode, type View, when } from "./render"
-import { type Read, signal } from "./signal"
-import type { BoxProps, TextSize } from "./ui"
+import { type Built as Made, type Handler, maker, type Value } from "./controls.js"
+import { bar, type Kit, type Menu, panel, type PanelProps, type ToolbarAction } from "./kit.js"
+import { type Child, type Host, type HostOps, type UINode, type View, when } from "./render.js"
+import { type Read, signal } from "./signal.js"
+import type { BoxProps, TextSize } from "./ui.js"
 
-export * from "./kit"
+export * from "./kit.js"
 
 export class Mac extends Context.Service<Mac, HostOps>()("enso/Mac") {}
 type Built<P, C extends ReadonlyArray<unknown> = []> = Made<Mac, P, C>

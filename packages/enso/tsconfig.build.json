@@ -1,0 +1,7 @@
+{
+  // What npm gets besides the sources: JavaScript and types. Another project's stricter settings, and plain Node, would trip over TypeScript.
+  // In this repository, and for an app that installs this folder with file:, everything uses the sources (package.json: exports, publishConfig)
+  "extends": "./tsconfig.json",
+  "compilerOptions": { "noEmit": false, "rootDir": "src", "outDir": "dist", "declaration": true, "declarationMap": true, "types": ["node"] },
+  "include": ["src"]
+}

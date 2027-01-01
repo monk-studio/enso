@@ -1,16 +1,34 @@
 {
   "name": "@monk-studio/enso",
   "version": "0.1.0",
-  "description": "UI framework built on signals and Effect: one TypeScript codebase, with native controls on the web, macOS and iOS",
-  "private": true,
+  "description": "The framework for building fast, robust iOS and macOS apps in TypeScript",
+  "keywords": [
+    "ios",
+    "macos",
+    "native",
+    "ui",
+    "framework",
+    "signals",
+    "effect",
+    "uikit",
+    "appkit",
+    "typescript"
+  ],
+  "homepage": "https://github.com/monk-studio/enso",
   "license": "MIT",
   "repository": {
     "type": "git",
-    "url": "git+ssh://git@github.com/monk-studio/enso.git",
+    "url": "git+https://github.com/monk-studio/enso.git",
     "directory": "packages/enso"
   },
   "type": "module",
-  "files": ["src", "native", "xcode"],
+  "files": [
+    "src",
+    "dist",
+    "native",
+    "xcode",
+    "CHANGELOG.md"
+  ],
   "exports": {
     ".": "./src/index.ts",
     "./kit": "./src/kit.ts",
@@ -28,8 +46,29 @@
     "./testing-system": "./src/testing-system.ts",
     "./package.json": "./package.json"
   },
+  "publishConfig": {
+    "access": "public",
+    "exports": {
+      ".": "./dist/index.js",
+      "./kit": "./dist/kit.js",
+      "./mac": "./dist/mac.js",
+      "./phone": "./dist/phone.js",
+      "./dom": "./dist/dom.js",
+      "./native": "./dist/native.js",
+      "./native/*": "./native/*",
+      "./native-globals": "./src/native-globals.d.ts",
+      "./faults": "./dist/faults.js",
+      "./system": "./dist/system.js",
+      "./fetch-http": "./dist/fetch-http.js",
+      "./testing": "./dist/testing.js",
+      "./testing-native": "./dist/testing-native.js",
+      "./testing-system": "./dist/testing-system.js",
+      "./package.json": "./package.json"
+    }
+  },
   "scripts": {
-    "check": "tsc",
+    "check": "tsc && tsc -p tsconfig.native.json",
+    "prepack": "rm -rf dist && tsc -p tsconfig.build.json",
     "test": "vitest run",
     "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run example",
     "test:ios": "example/build.sh ios-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh $DEVICE)} APP=example/build/ios-test/Enso.app vitest run --no-file-parallelism example",

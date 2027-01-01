@@ -2,8 +2,8 @@
 
 import { DatabaseSync as Sqlite } from "node:sqlite"
 import { Effect, Layer } from "effect"
-import { FetchHttp } from "./fetch-http"
-import { Bundled, type Cell, Cloud, Database, DatabaseFailure, Defaults, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Plain, Secrets, Shell, type Sql, Storage } from "./system"
+import { FetchHttp } from "./fetch-http.js"
+import { Bundled, type Cell, Cloud, Database, DatabaseFailure, Defaults, Files, HttpFailure, inMemory, Network, type NetworkPath, type Note, Notifier, Pictures, type Plain, Secrets, Shell, type Sql, Storage } from "./system.js"
 
 /** Works in the background and answers later, never on the spot, just like the real one */
 const later = Effect.promise(() => new Promise<void>((done) => setImmediate(done)))
