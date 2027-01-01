@@ -34,6 +34,7 @@
     "./kit": "./src/kit.ts",
     "./mac": "./src/mac.ts",
     "./phone": "./src/phone.ts",
+    "./tv": "./src/tv.ts",
     "./dom": "./src/dom.ts",
     "./native": "./src/native.ts",
     "./native/*": "./native/*",
@@ -53,6 +54,7 @@
       "./kit": "./dist/kit.js",
       "./mac": "./dist/mac.js",
       "./phone": "./dist/phone.js",
+      "./tv": "./dist/tv.js",
       "./dom": "./dist/dom.js",
       "./native": "./dist/native.js",
       "./native/*": "./native/*",
@@ -72,6 +74,7 @@
     "test": "vitest run",
     "test:mac": "example/build.sh mac-test && APP=example/build/mac-test/Enso.app/Contents/MacOS/Enso vitest run --testTimeout=${TEST_TIMEOUT:-60000} example",
     "test:ios": "example/build.sh ios-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh $DEVICE)} && SIMULATOR=$SIMULATOR APP=example/build/ios-test/Enso.app vitest run --no-file-parallelism --testTimeout=${TEST_TIMEOUT:-60000} example",
+    "test:tv": "example/build.sh tv-test && SIMULATOR=${SIMULATOR:-$(sh xcode/simulator.sh TV)} && TV=1 SIMULATOR=$SIMULATOR APP=example/build/tv-test/Enso.app vitest run --no-file-parallelism --testTimeout=${TEST_TIMEOUT:-60000} example/tv.test.ts",
     "test:web": "vite build -c example/vite.web.ts --logLevel warn && WEB=example/build/web vitest run --testTimeout=${TEST_TIMEOUT:-60000} example/web.test.ts example/tasks.test.ts",
     "dev": "vite example --port 5199",
     "bench": "vite build bench && vite preview bench --port 5200"

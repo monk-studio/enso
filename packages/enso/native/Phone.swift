@@ -1,5 +1,5 @@
 // UIKit's side of the controls in src/ui.ts and src/kit.ts. Pages, tabs and sheets are in Navigation.swift, fingers in Touch.swift.
-#if os(iOS)
+#if !os(macOS)
 import JavaScriptCore
 import UIKit
 
@@ -11,11 +11,13 @@ func phoneControl(_ type: String) -> Control? {
   case "select": return Select()
   case "progress": return Progress()
   case "screen": return Screen()
+  #if os(iOS)
   case "tabs": return Tabs()
   case "tab": return Tab()
   case "accessory": return Accessory()
-  case "card": return Card()
   case "drawer": return Drawer()
+  #endif
+  case "card": return Card()
   case "stack": return Stack()
   case "page": return Page()
   case "pane": return Pane()
@@ -28,9 +30,14 @@ func phoneControl(_ type: String) -> Control? {
 enum TextScale {
   fileprivate(set) static var on = false
   private static var category = UIContentSizeCategory.large, sizes: [CGFloat: CGFloat] = [:]
+  #if os(tvOS)
+  private static let large = UIFont.TextStyle.title1
+  #else
+  private static let large = UIFont.TextStyle.largeTitle
+  #endif
   /// Apple's styles and how large each normally is. They do not all grow alike
   private static let styles: [(size: CGFloat, style: UIFont.TextStyle)] = [
-    (11, .caption2), (12, .caption1), (13, .footnote), (15, .subheadline), (16, .callout), (17, .body), (20, .title3), (22, .title2), (28, .title1), (34, .largeTitle),
+    (11, .caption2), (12, .caption1), (13, .footnote), (15, .subheadline), (16, .callout), (17, .body), (20, .title3), (22, .title2), (28, .title1), (34, large),
   ]
   static func size(_ normal: CGFloat) -> CGFloat {
     if !on { return normal }
@@ -100,6 +107,7 @@ final class Button: UIButton, Control {
   required init?(coder: NSCoder) { fatalError() }
 }
 
+#if os(iOS)
 final class Toggle: UISwitch, Control {
   let flex = Flex()
   init() {
@@ -118,6 +126,7 @@ final class Toggle: UISwitch, Control {
   func natural(_ maxWidth: CGFloat) -> CGSize { intrinsicContentSize }
   required init?(coder: NSCoder) { fatalError() }
 }
+#endif
 
 /// An input that hides what is typed
 final class Secret: Input {
@@ -126,24 +135,29 @@ final class Secret: Input {
 }
 class Input: UITextField, UITextFieldDelegate, Lettered {
   let flex = Flex()
-  private var bare = false, size = defaultFontSize
+  private var bare = false, size = defaultFontSize, weight = UIFont.Weight.regular
   init() {
     super.init(frame: .zero)
     borderStyle = .roundedRect
     returnKeyType = .done
     delegate = self
     addAction(UIAction { [unowned self] _ in flex.handlers["onInput"]?(text ?? "") }, for: .editingChanged)
-    font = .systemFont(ofSize: legible(size))
+    restyle()
+    #if os(tvOS)
+    textColor = .label // otherwise what has been typed is as gray as a placeholder
+    #endif
   }
-  func restyle() { font = .systemFont(ofSize: legible(size)) }
+  func restyle() { font = .systemFont(ofSize: legible(size), weight: weight) }
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
+    case "weight": weight = textWeight(value); restyle()
     case "value": if let s = value as? String, s != text { text = s }
     case "placeholder": placeholder = value as? String
     case "size": size = points(value); restyle()
     case "look": bare = true; borderStyle = .none; clearButtonMode = .never // it is all there is, so the UI around it has a button for that
     case "focus": focus(value as? Bool ?? false)
     case "expects": expect(value as? String ?? "")
+    case "submit": returnKeyType = ["next": .next, "go": .go, "search": .search][value as? String ?? ""] ?? .done
     default: return false
     }
     return true
@@ -155,27 +169,67 @@ class Input: UITextField, UITextFieldDelegate, Lettered {
     switch what {
     case "url": keyboardType = .URL; textContentType = .URL; returnKeyType = .go
     case "username": textContentType = .username
+    case "email": keyboardType = .emailAddress; textContentType = .username
     case "search": returnKeyType = .search; if !bare { clearButtonMode = .whileEditing }
     default: break
     }
   }
   override func didMoveToWindow() {
     super.didMoveToWindow()
+    #if os(tvOS)
+    if flex.focus, window != nil { Focus.want(self) }
+    #else
     if flex.focus, window != nil { DispatchQueue.main.async { self.becomeFirstResponder() } }
+    #endif
   }
   private func focus(_ on: Bool) {
+    #if os(tvOS)
+    // The cursor comes with a keyboard over the whole screen, which only the user asks for. What JS can give is the focus; or the keyboard, if it is already there for another input
+    if on, window != nil { if let typing = Input.typing, typing !== self { DispatchQueue.main.async { self.becomeFirstResponder() } } else { Focus.want(self) } }
+    flex.focus = on
+    return
+    #else
     if flex.focus == on { return }
     flex.focus = on
     if window != nil { if on { becomeFirstResponder() } else { resignFirstResponder() } }
+    #endif
   }
-  func textFieldDidBeginEditing(_ field: UITextField) { flex.focus = true; flex.handlers["onFocus"]?(true) }
-  func textFieldDidEndEditing(_ field: UITextField) { flex.focus = false; flex.handlers["onFocus"]?(false) }
+  #if os(tvOS)
+  private static weak var typing: Input?
+  override func didUpdateFocus(in context: UIFocusUpdateContext, with coordinator: UIFocusAnimationCoordinator) {
+    super.didUpdateFocus(in: context, with: coordinator)
+    // The system leaves it gray behind
+    if context.previouslyFocusedView === self { DispatchQueue.main.async { self.textColor = nil; self.textColor = .label } }
+  }
+  #endif
+  func textFieldDidBeginEditing(_ field: UITextField) {
+    #if os(tvOS)
+    Input.typing = self
+    #endif
+    flex.focus = true
+    flex.handlers["onFocus"]?(true)
+  }
+  func textFieldDidEndEditing(_ field: UITextField) {
+    #if os(tvOS)
+    if Input.typing === self { Input.typing = nil }
+    restyle() // a font set while the keyboard was there has not reached what is drawn
+    #endif
+    flex.focus = false
+    flex.handlers["onFocus"]?(false)
+  }
   func textFieldShouldReturn(_ field: UITextField) -> Bool {
+    #if os(tvOS)
+    // The keyboard stays if this gives it to another input
+    flex.handlers["onSubmit"]?(NSNull())
+    DispatchQueue.main.async { if self.isFirstResponder { self.resignFirstResponder() } }
+    return false
+    #else
     if returnKeyType == .search || flex.handlers["onSubmit"] == nil { resignFirstResponder() }
     flex.handlers["onSubmit"]?(NSNull())
     return false
+    #endif
   }
-  func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 120, height: bare ? ceil((font?.lineHeight ?? 22) + 4) : 40) }
+  func natural(_ maxWidth: CGFloat) -> CGSize { CGSize(width: 120, height: bare ? ceil((font?.lineHeight ?? 22) + 4) : platformName == "tvOS" ? 66 : 40) }
   required init?(coder: NSCoder) { fatalError() }
 }
 
@@ -204,6 +258,8 @@ class Surface: UIView {
     shade.colors = gradient.map { platformColor($0.color).resolvedColor(with: traitCollection).cgColor }
     shade.locations = gradient.map { NSNumber(value: $0.at) }
     shade.frame = bounds
+    shade.cornerRadius = radius
+    shade.cornerCurve = .continuous
     CATransaction.commit()
   }
   override func layoutSubviews() { super.layoutSubviews(); if shade?.frame != bounds { tone() } }
@@ -217,39 +273,84 @@ final class Scroll: UIScrollView, Control, Wrapper, UIScrollViewDelegate {
   private var reported: [Double] = []
   private var started = false
   private(set) var sideways = false
+  #if os(iOS)
   private lazy var grip = Grip(self)
+  #endif
   init() {
     super.init(frame: .zero)
     alwaysBounceVertical = true
     contentInsetAdjustmentBehavior = .always
-    keyboardDismissMode = .interactive
     delegate = self
     addSubview(content)
+    #if os(iOS)
+    keyboardDismissMode = .interactive
     _ = grip
+    #endif
   }
   required init?(coder: NSCoder) { fatalError() }
 
-  func scrollViewDidScroll(_ scroll: UIScrollView) { if report() { root(of: self)?.flush() } }
+  func scrollViewDidScroll(_ scroll: UIScrollView) {
+    #if os(tvOS)
+    // The focus moved on, and the system scrolls after it
+    if !started, let focused = UIFocusSystem.focusSystem(for: self)?.focusedItem as? UIView, focused.isDescendant(of: self) { started = true }
+    fade()
+    #endif
+    if report() { root(of: self)?.flush() }
+  }
   func scrollViewWillBeginDragging(_ scroll: UIScrollView) { browsed() }
   func browsed() {
     started = true
+    #if os(iOS)
     Swipe.open?.close()
+    #endif
     flex.handlers["onBrowse"]?(NSNull())
   }
   override func adjustedContentInsetDidChange() {
     super.adjustedContentInsetDidChange()
     if !started { contentOffset.y = -adjustedContentInset.top }
+    #if os(tvOS)
+    mark(self)
+    #endif
     if report() { root(of: self)?.flush() }
   }
+  #if os(tvOS)
+  /// Under the title of a page, and at the bottom, what scrolls out gets lost in the dark: there is no bar to go behind
+  private var veil: CAGradientLayer?
+  private var fades = true
+  func fade() {
+    guard fades, !sideways, let page = sequence(first: superview, next: { $0?.superview }).lazy.compactMap({ $0 as? Page }).first, !page.holder.bare, bounds.height > 300 else { return }
+    let top = adjustedContentInset.top, above = contentOffset.y + top, below = last - contentOffset.y, reach: CGFloat = 90
+    guard above > 0.5 || below > 0.5 else { layer.mask = nil; return }
+    let veil = veil ?? CAGradientLayer(), height = bounds.height
+    self.veil = veil
+    let clear = { (out: CGFloat) in UIColor(white: 0, alpha: 1 - max(0, min(1, out / reach))).cgColor }
+    CATransaction.begin()
+    CATransaction.setDisableActions(true)
+    veil.colors = [clear(above), clear(above), UIColor.black.cgColor, UIColor.black.cgColor, clear(below)]
+    veil.locations = [0, top, top + reach, height - reach, height].map { NSNumber(value: Double($0 / height)) }
+    veil.frame = bounds
+    if layer.mask !== veil { layer.mask = veil }
+    CATransaction.commit()
+  }
+  override func layoutSubviews() { super.layoutSubviews(); fade() }
+  #endif
   /// A finger that lands on a button can still go on to scroll
   override func touchesShouldCancel(in view: UIView) -> Bool { !(view is Slider) }
 
+  /// How wide the content is. What some TVs cut off on either side is left out, as the system already moves the content in by that much
+  var room: CGFloat {
+    #if os(tvOS)
+    return sideways ? bounds.width : bounds.width - adjustedContentInset.left - adjustedContentInset.right
+    #else
+    return bounds.width
+    #endif
+  }
   /// Tells JS when the visible area changed; returns whether it did.
   @discardableResult func report() -> Bool {
     guard let handler = flex.handlers["onViewport"] else { return false }
     let inset = adjustedContentInset
-    let next = [contentOffset.y, bounds.width, bounds.height, inset.top, contentOffset.x, inset.bottom].map(Double.init)
-    if next == reported || bounds.width <= 0 { return false }
+    let next = [contentOffset.y, room, bounds.height, inset.top, contentOffset.x, inset.bottom].map(Double.init)
+    if next == reported || room <= 0 { return false }
     reported = next
     handler(next)
     return true
@@ -280,6 +381,11 @@ final class Scroll: UIScrollView, Control, Wrapper, UIScrollViewDelegate {
     switch key {
     case "offset": if let to = value as? [String: Any], let y = to["y"] { wanted = (number(y), to["smooth"] as? Bool ?? false) }
     case "reveal": target = (value as? [String: Any])?["id"] as? String; if target == nil { revealed = nil }
+    #if os(tvOS)
+    case "fades": fades = value as? Bool ?? true
+    #else
+    case "fades": break
+    #endif
     case "bare": showsVerticalScrollIndicator = value as? Bool != true
     case "sideways":
       sideways = value as? Bool ?? false
@@ -287,11 +393,14 @@ final class Scroll: UIScrollView, Control, Wrapper, UIScrollViewDelegate {
       alwaysBounceHorizontal = sideways
       showsHorizontalScrollIndicator = false
       contentInsetAdjustmentBehavior = sideways ? .never : .always
+    #if os(iOS)
     case "refreshing": if value as? Bool != true { refreshControl?.endRefreshing() }
+    #endif
     default: return content.set(key, value)
     }
     return true
   }
+  #if os(iOS)
   /// Someone listens for a pull at the top
   func pullable() {
     if refreshControl != nil { return }
@@ -299,6 +408,7 @@ final class Scroll: UIScrollView, Control, Wrapper, UIScrollViewDelegate {
     control.addAction(UIAction { [unowned self] _ in flex.handlers["onRefresh"]?(NSNull()) }, for: .valueChanged)
     refreshControl = control
   }
+  #endif
 
   /// The control to scroll to the middle. Scrolls once it has a position
   private var target: String?
@@ -330,6 +440,7 @@ enum Keyboard {
   private static var roots = NSHashTable<Root>.weakObjects()
   static func watch(_ root: Root) { roots.add(root) }
   static func start() {
+    #if os(iOS) // on a TV it has the whole screen to itself
     NotificationCenter.default.addObserver(forName: UIResponder.keyboardWillChangeFrameNotification, object: nil, queue: .main) { note in
       guard let info = note.userInfo, let end = info[UIResponder.keyboardFrameEndUserInfoKey] as? CGRect, end != frame else { return }
       frame = end
@@ -339,6 +450,7 @@ enum Keyboard {
         UIView.animate(withDuration: time, delay: 0, options: .init(rawValue: curve << 16)) { root.layoutIfNeeded() }
       }
     }
+    #endif
   }
   static func over(_ view: UIView) -> CGFloat {
     guard !frame.isNull, let window = view.window, frame.width >= window.bounds.width - 1 else { return 0 } // a floating one covers nothing in particular
@@ -348,6 +460,9 @@ enum Keyboard {
 }
 
 // MARK: Buttons and sliders
+
+/// Tests slide it like a Slider: to this value, and let go
+protocol Slides: UIView { func slide(to value: Double) }
 
 func menuItems(_ items: JSValue?) -> [UIMenuElement] {
   guard let items, let count = items.objectForKeyedSubscript("length")?.toInt32(), count > 0 else { return [] }
@@ -401,6 +516,15 @@ final class IconButton: UIButton, Lettered {
     return true
   }
   func restyle() {
+    #if os(tvOS)
+    // Only a button with a configuration shows that it has the focus
+    var look = glass ? UIButton.Configuration.glass() : .gray()
+    look.cornerStyle = .capsule
+    look.contentInsets = .zero
+    look.preferredSymbolConfigurationForImage = UIImage.SymbolConfiguration(pointSize: legible(size), weight: weight, scale: .medium)
+    look.image = UIImage(systemName: name)
+    configuration = look
+    #else
     // Large text makes the symbol larger, but in glass of a fixed size not so large that it touches the edge
     let most = glass ? max(size, (flex.height ?? .infinity) * 0.6) : .infinity
     let drawn = UIImage.SymbolConfiguration(pointSize: min(legible(size), most), weight: weight, scale: .medium)
@@ -413,16 +537,16 @@ final class IconButton: UIButton, Lettered {
       look.image = UIImage(systemName: name)
       configuration = look
     } else { setImage(UIImage(systemName: name, withConfiguration: drawn), for: .normal) }
+    #endif
     if color == "label" { tintColor = .label }
   }
   override func point(inside point: CGPoint, with event: UIEvent?) -> Bool { near(point) }
-  func natural(_ maxWidth: CGFloat) -> CGSize { let side = max(legible(size) + 17, glass ? 44 : 0); return CGSize(width: side, height: side) }
+  func natural(_ maxWidth: CGFloat) -> CGSize { let side = max(legible(size) + 17, platformName == "tvOS" ? legible(size) * 2.2 : glass ? 44 : 0); return CGSize(width: side, height: side) }
   required init?(coder: NSCoder) { fatalError() }
 }
 
+#if os(iOS)
 /// The system's slider, or with look "bar" one without a thumb, which grows thicker under the finger
-/// Tests slide it like a Slider: to this value, and let go
-protocol Slides: UIView { func slide(to value: Double) }
 final class Slider: UIControl, Control {
   let flex = Flex()
   private(set) var dragging = false
@@ -510,6 +634,7 @@ final class Slider: UIControl, Control {
   override func accessibilityIncrement() { flex.handlers["onChange"]?(min(maximum, value + maximum / 20)) }
   override func accessibilityDecrement() { flex.handlers["onChange"]?(max(0, value - maximum / 20)) }
 }
+#endif
 
 final class Select: UIButton, Control {
   let flex = Flex()

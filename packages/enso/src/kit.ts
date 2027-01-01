@@ -54,6 +54,8 @@ export interface PanelProps extends BoxProps {
   readonly transition?: "fade" | "trailing"
   /** Slides when its position changes but its size does not, up to this distance; any further and it jumps straight there */
   readonly glide?: Value<number>
+  /** A line as thin as the screen can draw it, along the inside of its edge */
+  readonly edge?: Value<Color>
   /** A gradient behind the content, top to bottom; at runs from 0 to 1 */
   readonly gradient?: ReadonlyArray<{ readonly at: number; readonly color: Color }>
   /** When a row is too narrow, the ones with shrink share the shortfall; without it, nothing shrinks */
@@ -84,10 +86,12 @@ export interface ImageProps {
   readonly height?: Value<number>
   readonly size?: TextSize
   /** Of a system icon; without it, one between regular and semibold */
-  readonly weight?: "regular" | "semibold" | "bold"
+  readonly weight?: "regular" | "medium" | "semibold" | "bold"
   readonly color?: Value<Color>
   readonly radius?: number
   readonly opacity?: Value<number>
+  /** All of it shows, with room left over on two sides if need be. Otherwise it fills its place and loses what sticks out */
+  readonly fit?: boolean
   /** Blurs into a wash of color, for use as a background */
   readonly blur?: boolean
   /** Lets an animated image play; otherwise only its first frame shows */
@@ -96,7 +100,7 @@ export interface ImageProps {
 export const image = <P extends ImageProps>(props: P): Built<P> => make("image")(props)
 
 /** A button with only an icon; label is for screen readers and the tooltip. With menu, clicking it opens the menu */
-export interface IconButtonProps { id?: Value<string>; visible?: Value<boolean>; enabled?: Value<boolean>; symbol: Value<string>; label: Value<string>; size?: TextSize; weight?: "regular" | "semibold" | "bold"; width?: number; height?: number; color?: Value<Color>; onPress?: Handler<void>; menu?: Menu }
+export interface IconButtonProps { id?: Value<string>; visible?: Value<boolean>; enabled?: Value<boolean>; symbol: Value<string>; label: Value<string>; size?: TextSize; weight?: "regular" | "medium" | "semibold" | "bold"; width?: number; height?: number; color?: Value<Color>; onPress?: Handler<void>; menu?: Menu }
 export const iconButton = <P extends IconButtonProps>(props: P): Built<P> => make("icon-button")(props)
 
 /** A line between things, as thin as the screen can draw it */
@@ -113,15 +117,15 @@ export const slider = <P extends { id?: string; value: Value<number>; max: Value
 ): Built<P> => make("slider")(props)
 
 /** One line of text, cut short with an ellipsis if it does not fit. Cheap to measure, so use it in list cells. */
-export const line = <P extends { id?: Value<string>; visible?: Value<boolean>; text: Value<string>; size?: TextSize; weight?: "regular" | "semibold" | "bold"; serif?: boolean; color?: Value<Color>; grow?: number; shrink?: number; width?: Value<number>; height?: Value<number> }>(
+export const line = <P extends { id?: Value<string>; visible?: Value<boolean>; text: Value<string>; size?: TextSize; weight?: "regular" | "medium" | "semibold" | "bold"; serif?: boolean; color?: Value<Color>; grow?: number; shrink?: number; width?: Value<number>; height?: Value<number> }>(
   props: P,
 ): Built<P> => make("text")({ lines: 1, ...props })
 
 /** A large input without a border, for UI that is all about that one field, or that draws the rest of it itself */
-export const field = <P extends { id: string; value: Value<string>; placeholder: string; size: TextSize; height?: number; grow?: number; expects?: InputProps["expects"]; focus?: Value<boolean>; onFocus?: Handler<boolean>; onInput: Handler<string>; onSubmit?: Handler<void> }>(props: P): Built<P> => make("input")({ ...props, look: "plain" })
+export const field = <P extends { id: string; value: Value<string>; placeholder: string; size: TextSize; height?: number; grow?: number; expects?: InputProps["expects"]; submit?: InputProps["submit"]; focus?: Value<boolean>; onFocus?: Handler<boolean>; onInput: Handler<string>; onSubmit?: Handler<void> }>(props: P): Built<P> => make("input")({ ...props, look: "plain" })
 
 /** Text that lights up bit by bit: the first lit characters (UTF-16) are bright, the rest dim; changes fade over */
-export const karaoke = <P extends { id?: Value<string>; text: Value<string>; lit: Value<number>; size?: TextSize; weight?: "regular" | "semibold" | "bold" }>(props: P): Built<P> => make("text")(props)
+export const karaoke = <P extends { id?: Value<string>; text: Value<string>; lit: Value<number>; size?: TextSize; weight?: "regular" | "medium" | "semibold" | "bold" }>(props: P): Built<P> => make("text")(props)
 
 /** Dropdown */
 export const select = <P extends { id?: string; enabled?: Value<boolean>; label: string; value: Value<string>; options: Value<ReadonlyArray<{ readonly value: string; readonly title: string }>>; width?: number; onChange: Handler<string> }>(
@@ -150,6 +154,8 @@ type Scrolls = <const P extends PanelProps & {
   bare?: Value<boolean>
   /** Scrolls sideways. Vertical scroll gestures are left to whatever is outside */
   sideways?: boolean
+  /** tvOS: false keeps what scrolls past the title of a page, and out at the bottom, from fading away there */
+  fades?: boolean
   /** Smoothly scrolls the control with this identifier to the very middle; a new object scrolls again */
   reveal?: Read<{ readonly id: string } | undefined>
   /** The user scrolled by hand */
@@ -220,6 +226,8 @@ export const virtual = <A, R = never, R2 = never>(
     /** Leaves this much extra on the right, for whatever sits on top; bare means no scroll bar */
     readonly right?: Read<number>
     readonly bare?: Read<boolean>
+    /** As in viewport */
+    readonly fades?: boolean
     /** The user scrolled by hand */
     readonly onBrowse?: () => void
     /** iOS: pull down to load again; `on` says whether it is still going on */
@@ -228,7 +236,7 @@ export const virtual = <A, R = never, R2 = never>(
   view: (item: Read<A | undefined>, index: Read<number>) => View<never, R>,
 ): Effect.Effect<UINode, never, R | R2 | Kit | Host | Scope.Scope> =>
   Effect.gen(function* () {
-    const { rows, header, tail, bottom = () => 0, keyed, padding = 0, bleed = false } = options
+    const { rows, header, tail, bottom = () => 0, keyed, padding = 0, bleed = false, top: above = padding } = options
     const top = () => (typeof header?.height === "function" ? header.height() : (header?.height ?? 0))
     const port = signal<Viewport>({ x: 0, y: 0, top: 0, width: 0, height: 0 })
     const width = yield* memo(() => port().width)
@@ -299,7 +307,7 @@ export const virtual = <A, R = never, R2 = never>(
       jumped = to
       const g = layout(), v = port(), { y } = g.rect(to.index)
       const covered = v.bottom ?? 0
-      const at = to.at === "top" ? y - v.top - padding : y + g.cellHeight / 2 - v.top - (v.height - v.top - bottom() - covered) / 2
+      const at = to.at === "top" ? y - v.top - above : y + g.cellHeight / 2 - v.top - (v.height - v.top - bottom() - covered) / 2
       const end = Math.max(-v.top, Math.min(at, g.contentHeight - v.height + covered))
       if (to.smooth) offset.set({ y: end, smooth: true }); else scrollTo(end)
     })
@@ -330,8 +338,8 @@ export const virtual = <A, R = never, R2 = never>(
     const content = { height: () => layout().contentHeight }
     const side = bleed ? 0 : padding, wide = () => Math.max(0, width() - side * 2)
     const rear = tail && cell({ x: side, y: () => layout().contentHeight - tail.height() - bottom(), width: wide, height: tail.height }, tail.view)
-    return yield* viewport({ grow: 1, id: options.id, offset, ...(options.bare && { bare: options.bare }), ...(options.refresh && { refreshing: options.refresh.on, onRefresh: options.refresh.start }), ...(options.onBrowse && { onBrowse: options.onBrowse }), onViewport: (v) => port.set(v) },
-      free(content, ...(header ? [cell({ x: side, y: padding, width: wide, height: header.height }, header.view)] : []), cells, ...(rear ? [rear] : []), ...(keyed?.onMove ? [lifted] : [])))
+    return yield* viewport({ grow: 1, id: options.id, offset, ...(options.bare && { bare: options.bare }), ...(options.fades !== undefined && { fades: options.fades }), ...(options.refresh && { refreshing: options.refresh.on, onRefresh: options.refresh.start }), ...(options.onBrowse && { onBrowse: options.onBrowse }), onViewport: (v) => port.set(v) },
+      free(content, ...(header ? [cell({ x: side, y: above, width: wide, height: header.height }, header.view)] : []), cells, ...(rear ? [rear] : []), ...(keyed?.onMove ? [lifted] : [])))
   }) as any
 
 /** A row that scrolls sideways. Like virtual, only the visible ones exist. */

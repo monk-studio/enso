@@ -16,7 +16,7 @@ const Controls = Effect.gen(function* () {
     ...common("letters", 22), size: "body", weight: "semibold", color: "secondary", strike: on, serif: false, mono: true, selectable: true, centered: true,
   }
   const field = (id: string, value: typeof name): Required<InputProps> => ({
-    ...common(id, 34), value, placeholder: id, expects: "username",
+    ...common(id, 34), value, placeholder: id, expects: "username", size: "body", weight: "regular", submit: "next",
     onInput: (now) => value.set(now),
     onSubmit: () => sent.update((n) => n + 1),
     focus: () => cursor() === id,

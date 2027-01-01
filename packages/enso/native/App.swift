@@ -7,6 +7,16 @@ import AppKit
 import UIKit
 #endif
 
+/// Gives JS the functions of an app
+final class Expose {
+  fileprivate(set) var all: [(name: String, block: Any)] = []
+  fileprivate(set) var early: [String] = []
+  /// Runs on the main thread, whenever JS calls it
+  func callAsFunction(_ name: String, _ block: Any) { all.append((name, block)) }
+  /// Runs right away, on whatever thread JS is on: while the app starts, that is not the main one
+  func atOnce(_ name: String, _ block: Any) { early.append(name); self(name, block) }
+}
+
 struct EnsoApp {
   /// The Mac window's size the first time; after that it opens the way it was left
   var size = CGSize(width: 880, height: 600)
@@ -17,9 +27,9 @@ struct EnsoApp {
   var server: URL?
   /// Controls the app adds itself, for custom("name") in TypeScript: type name → how to make one
   var controls: [String: () -> Control] = [:]
-  /// Functions the app adds itself for JS. On iOS, JS starts before there is a window, on a thread of its own, and those it calls while it starts run there:
-  /// whatever belongs to the main thread they have to hand over themselves, with DispatchQueue.main.async or a Task { @MainActor in }
-  var extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }
+  /// Functions the app adds itself for JS: `expose("name", block)`. They always run on the main thread. JS starts before there is a window, and what it asks for
+  /// until then is done once there is one. So a block that JS needs an answer from that early has to be exposed with `expose.atOnce`, and be able to work on any thread
+  var extend: (_ expose: Expose) -> Void = { _ in }
   /// For tests on the real app: name → reads what is really the case right now
   var facts: [String: () -> Any] = [:]
 
@@ -171,12 +181,15 @@ extension EnsoApp {
       let window = UIWindow(windowScene: scene as! UIWindowScene)
       window.rootViewController = Home(bridge.root)
       window.makeKeyAndVisible()
-      window.tintColor = accentColor
+      window.tintColor = windowTint
       self.window = window
       follow(options.urlContexts, options.userActivities)
       if SceneDelegate.started { return }
       SceneDelegate.started = true
       Keyboard.start()
+      #if os(tvOS)
+      Focus.start()
+      #endif
       bridge.arrive()
       #if DRIVER
       SceneDelegate.driver = Driver(window, EnsoApp.running.facts)
@@ -214,7 +227,7 @@ extension EnsoApp {
     override func loadView() {
       root.removeFromSuperview()
       root.safe = true
-      root.backgroundColor = .systemBackground
+      root.backgroundColor = backdrop
       view = root
     }
   }

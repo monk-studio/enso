@@ -14,8 +14,17 @@ import JavaScriptCore
 typealias PView = UIView
 typealias PColor = UIColor
 typealias PFont = UIFont
+#if os(tvOS)
+let platformName = "tvOS"
+let defaultFontSize: CGFloat = 29
+/// Colors tvOS has no name for
+private func tone(_ strength: CGFloat) -> UIColor { UIColor { UIColor(white: $0.userInterfaceStyle == .light ? 0 : 1, alpha: strength) } }
+let backdrop = UIColor { $0.userInterfaceStyle == .light ? UIColor(white: 0.92, alpha: 1) : .black }, cardColor = tone(0.12), fillColor = tone(0.16), blankColor = tone(0.08)
+#else
 let platformName = "iOS"
 let defaultFontSize: CGFloat = 17
+let backdrop = UIColor.systemBackground, cardColor = UIColor.secondarySystemBackground, fillColor = UIColor.tertiarySystemFill, blankColor = UIColor.quaternarySystemFill
+#endif
 #endif
 
 /// The app can switch to its own accent color, and what is on screen changes right away
@@ -40,12 +49,16 @@ var accentColor: PColor = {
     #if os(macOS)
     for window in NSApp.windows { window.contentView.map(tint) }
     #else
-    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for window in scene.windows { window.tintColor = accentColor; tint(window) } }
+    for case let scene as UIWindowScene in UIApplication.shared.connectedScenes { for window in scene.windows { window.tintColor = windowTint; tint(window) } }
     #endif
   }
 }
 /// How many times the accent color has changed
 private(set) var accents = 0
+#if !os(macOS)
+/// What the system's own things in a window take, such as the button of a TV's keyboard. On a TV they are white, unless the app picks a color
+var windowTint: UIColor { platformName == "tvOS" && accents == 0 ? .white : accentColor }
+#endif
 let namedAccents: [String: PColor] = ["red": .systemRed, "orange": .systemOrange, "yellow": .systemYellow, "green": .systemGreen, "blue": .systemBlue, "purple": .systemPurple, "pink": .systemPink]
 
 /// A control that keeps its children itself, because the system shows them somewhere else or not all of them at once
@@ -105,10 +118,10 @@ func platformColor(_ name: String) -> PColor {
   case "clear": return .clear
   case "secondary": return .secondaryLabel
   case "tertiary": return .tertiaryLabel
-  case "fill": return .tertiarySystemFill
+  case "fill": return fillColor
   case "accent": return accentColor
   case "danger": return .systemRed
-  case "card": return .secondarySystemBackground
+  case "card": return cardColor
   case "separator": return .separator
   default: return .label
   }
@@ -214,7 +227,7 @@ final class Flex {
 /// Draws text, so it has something to do when the user picks another text size
 protocol Lettered: Control { func restyle() }
 
-func textWeight(_ value: Any) -> PFont.Weight { ["regular": .regular, "semibold": .semibold, "bold": .bold][value as? String ?? ""] ?? .regular }
+func textWeight(_ value: Any) -> PFont.Weight { ["regular": .regular, "medium": .medium, "semibold": .semibold, "bold": .bold][value as? String ?? ""] ?? .regular }
 
 /// A line as thin as this screen can draw it, at the bottom of a place one point high
 final class Hairline: PView, Control {
@@ -291,7 +304,7 @@ final class Label: TextView, Lettered {
   private func draw() {
     if drawn && styled { return }
     drawn = true
-    #if os(iOS)
+    #if !os(macOS)
     // The plain kind, which nearly all text is, takes the system less work
     if !strike, lit == nil {
       if attributed { attributedText = nil; attributed = false; styled = false }
@@ -373,11 +386,13 @@ final class Label: TextView, Lettered {
   private func limit(_ n: Int) { numberOfLines = n }
   /// Touching and holding offers to copy it, all of it
   private func pick(_ on: Bool) {
+    #if os(iOS) // tvOS has no clipboard
     isUserInteractionEnabled = on
     guard on, interactions.isEmpty else { return }
     let menu = UIEditMenuInteraction(delegate: self)
     addInteraction(menu)
     addGestureRecognizer(Held { [weak self] at in if let self, self.isUserInteractionEnabled { menu.presentEditMenu(with: UIEditMenuConfiguration(identifier: nil, sourcePoint: at)) } })
+    #endif
   }
   private final class Held: UILongPressGestureRecognizer {
     private let act: (CGPoint) -> Void
@@ -471,6 +486,7 @@ extension Field {
     switch key {
     case "value": if let s = value as? String, s != stringValue { stringValue = s }
     case "placeholder": placeholderString = value as? String
+    case "submit", "weight": break // Return has no label on a Mac
     case "focus": focus(value as? Bool ?? false)
     case "look": // no border, only text
       isBezeled = false
@@ -544,6 +560,7 @@ final class TextArea: NSTextField, Field {
     switch key {
     case "value": if let text = value as? String, text != stringValue { stringValue = text }
     case "placeholder": placeholderString = value as? String; mark(self)
+    case "submit", "weight": break
     case "label": setAccessibilityLabel(value as? String)
     case "size": font = .systemFont(ofSize: points(value)) // the bridge lays it out again
     case "most": most = number(value); mark(self)
@@ -664,6 +681,7 @@ final class Scroll: NSScrollView, Control, Wrapper {
     switch key {
     case "offset": if let to = value as? [String: Any], let y = to["y"] { wanted = (number(y), to["smooth"] as? Bool ?? false) }
     case "reveal": target = (value as? [String: Any])?["id"] as? String; if target == nil { revealed = nil }
+    case "fades": break
     case "bare": hasVerticalScroller = value as? Bool != true
     case "sideways":
       sideways = value as? Bool ?? false

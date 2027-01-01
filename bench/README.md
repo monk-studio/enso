@@ -80,6 +80,51 @@ iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second, with JavaScriptCore's
 
 </details>
 
+## On an Apple TV simulator
+
+Another screen here: the same 10,000 songs as a grid of four columns, whose tiles grow when they have the focus. tvOS 27.0 on an M1 Max, 60 frames a second, with JavaScriptCore's JIT. It has not run on a real Apple TV, which is much slower, so only compare the versions with each other. Medians of 8 launches and 3 runs.
+
+- On a fast core, a frame in Enso costs the main thread a little less than in UIKit written by hand, and a fifth to two fifths of what it costs in SwiftUI.
+- Enso launches 16 ms ahead of SwiftUI and 21 ms behind UIKit.
+- It takes 8 to 15 MB more memory than SwiftUI, and 18 to 19 MB more than UIKit. In the iPhone simulator 5 to 6 MB of such a gap was the JIT, which an Apple TV does not have either; here it was not measured apart.
+- At 10 moves a second, Enso's focus got 18 rows down of the 20 asked for; UIKit's and SwiftUI's got all 20. At 5 a second, all three did.
+- Nobody missed a frame or showed an empty place.
+
+<details>
+<summary>All the numbers</summary>
+
+| | UIKit | SwiftUI | **Enso** |
+| --- | --- | --- | --- |
+| **Scrolling**, 3,000 points a second | | | |
+| Main thread per frame on a fast core, mean | 0.37 ms | 1.00 ms | **0.26 ms** |
+| 95th percentile | 1.18 ms | 2.85 ms | **1.06 ms** |
+| CPU, all threads | 6.5% | 13.5% | **6.0%** |
+| **Scrolling**, 10,000 points a second | | | |
+| Main thread per frame on a fast core, mean | 0.72 ms | 2.47 ms | **0.51 ms** |
+| 95th percentile | 1.23 ms | 3.71 ms | **1.06 ms** |
+| CPU, all threads | 12.8% | 22.4% | **12.3%** |
+| **Moving the focus down**, 5 rows a second | | | |
+| Main thread per frame on a fast core, mean | 0.29 ms | 0.62 ms | **0.23 ms** |
+| 95th percentile | 1.28 ms | 2.22 ms | **1.23 ms** |
+| CPU, all threads | 4.9% | 6.6% | **5.4%** |
+| **Moving the focus down**, 10 rows a second | | | |
+| Main thread per frame on a fast core, mean | 0.49 ms | 1.12 ms | **0.37 ms** |
+| 95th percentile | 1.76 ms | 2.79 ms | **1.29 ms** |
+| CPU, all threads | 7.2% | 14.8% | **7.8%** |
+| Rows moved, of 20 | 20 | 20 | **18** |
+| **Memory** | | | |
+| On the first screen | 18 MB | 22 MB | **37 MB** |
+| After scrolling | 24 MB | 34 MB | **43 MB** |
+| **Launch**, the app's own part | 160 ms | 197 ms | **182 ms** |
+
+</details>
+
+The focus is moved by the request that UIKit itself makes for the remote ([`tv/down.m`](tv/down.m)). With accessibility on, which tools that control a simulator turn on, one such move takes SwiftUI 1.6 seconds here, so `run.mjs` refuses to measure then.
+
+```sh
+TV=1 ./build.sh && TV=1 DEVICE=<simulator> node run.mjs 8 3
+```
+
 ## What to know about these numbers
 
 - **The simulator runs on a Mac.** It compares the four with each other; for how fast they are, see the iPhone. At 120 Hz most frames bring no new row, so the median says little there, and the table has the mean.

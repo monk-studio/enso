@@ -1,33 +1,37 @@
 #!/bin/sh
 # Builds the apps for the simulator, optimized. Usage: build.sh [uikit | swiftui | enso | rn]...
+# With TV=1 the grids for the Apple TV simulator instead, into build/tv: uikit, swiftui and enso
 set -e
 cd "$(dirname "$0")"
-mkdir -p build
-xcrun --sdk iphonesimulator clang -O2 -dynamiclib -target arm64-apple-ios26.0-simulator shared/busy.c -o build/busy.dylib
-codesign --force --sign - build/busy.dylib 2>/dev/null
+out=build; sdk=iphonesimulator; target=arm64-apple-ios26.0-simulator; family=1; look=Light; id=com.monk-studio.bench; entry=app/native.ts
+if [ "$TV" ]; then out=build/tv; sdk=appletvsimulator; target=arm64-apple-tvos26.0-simulator; family=3; look=Dark; id=com.monk-studio.bench.tv; entry=app/tv.ts; fi
+mkdir -p $out
+xcrun --sdk $sdk clang -O2 -dynamiclib -target $target shared/busy.c -o $out/busy.dylib
+codesign --force --sign - $out/busy.dylib 2>/dev/null
 make() { # name, sources...
   name=$1; shift
-  app=build/$name.app; rm -rf "$app"; mkdir -p "$app"
+  app=$out/$name.app; rm -rf "$app"; mkdir -p "$app"
   cat > "$app/Info.plist" <<P
 <?xml version="1.0" encoding="UTF-8"?>
 <plist version="1.0"><dict>
-<key>CFBundleIdentifier</key><string>com.monk-studio.bench.$name</string>
+<key>CFBundleIdentifier</key><string>$id.$name</string>
 <key>CFBundleName</key><string>$name</string>
 <key>CFBundleExecutable</key><string>app</string>
 <key>CFBundlePackageType</key><string>APPL</string>
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>UILaunchScreen</key><dict/>
-<key>UIUserInterfaceStyle</key><string>Light</string>
-<key>UIDeviceFamily</key><array><integer>1</integer></array>
+<key>UIUserInterfaceStyle</key><string>$look</string>
+<key>UIDeviceFamily</key><array><integer>$family</integer></array>
 <key>CADisableMinimumFrameDurationOnPhone</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
 </dict></plist>
 P
-  xcrun --sdk iphonesimulator clang -O2 -target arm64-apple-ios26.0-simulator -c shared/born.c -o "build/$name.o"
-  xcrun --sdk iphonesimulator swiftc -swift-version 5 -O -wmo -num-threads 8 -target arm64-apple-ios26.0-simulator -Xlinker -export_dynamic -o "$app/app" "build/$name.o" shared/Probe.swift "$@"
+  xcrun --sdk $sdk clang -O2 -target $target -c shared/born.c -o "$out/$name.o"
+  more=; if [ "$TV" ]; then more=$out/down.o; xcrun --sdk $sdk clang -O2 -fobjc-arc -target $target -c tv/down.m -o $more; fi
+  xcrun --sdk $sdk swiftc -swift-version 5 -O -wmo -num-threads 8 -target $target -Xlinker -export_dynamic -o "$app/app" "$out/$name.o" $more shared/Probe.swift "$@"
 }
-for name in ${@:-uikit swiftui enso rn}; do
+for name in ${@:-uikit swiftui enso $([ "$TV" ] || echo rn)}; do
   case $name in
     rn)
       # CocoaPods, which React Native's setup may start, stops in any other encoding
@@ -38,11 +42,14 @@ for name in ${@:-uikit swiftui enso rn}; do
       rm -rf build/rn.app; cp -R build/rn/Release-iphonesimulator/BenchRN.app build/rn.app
       echo build/rn.app; continue ;;
     enso)
-      (cd enso && CI=true pnpm install --silent --frozen-lockfile && node_modules/.bin/vite build --logLevel warn)
+      (cd enso && CI=true pnpm install --silent --frozen-lockfile && ENTRY=$entry node_modules/.bin/vite build --logLevel warn)
       make enso ../packages/enso/native/*.swift enso/main.swift
-      cp build/js/app.js build/enso.app/ ;;
-    *) make "$name" shared/Songs.swift "$name/main.swift" ;;
+      cp build/js/app.js $out/enso.app/ ;;
+    *) main=$name/main.swift
+      # Only a file of this name may have code of its own at the top
+      if [ "$TV" ]; then mkdir -p "$out/$name"; cp "tv/$name.swift" "$out/$name/main.swift"; main=$out/$name/main.swift; fi
+      make "$name" shared/Songs.swift "$main" ;;
   esac
-  codesign --force --sign - "build/$name.app" 2>/dev/null
-  echo "build/$name.app"
+  codesign --force --sign - "$out/$name.app" 2>/dev/null
+  echo "$out/$name.app"
 done

@@ -16,7 +16,7 @@ export interface NativeDriver extends Driver {
   /** Types key by key like a person; \r is Return */
   keys(id: string, text: string): Promise<void>
   /** Looks that the control tree does not show: how far it is scaled, the icon's color, how many frames an animated image has played, how thick the progress bar is, how many animations are running */
-  look(id: string): Promise<{ readonly scale: number; readonly moving: number; readonly tint?: string; readonly frames?: number; /** Whether the image is in the screen's own color format; if not, scrolling has to convert it on the main thread */ readonly suited?: boolean; readonly thick?: number }>
+  look(id: string): Promise<{ readonly scale: number; readonly moving: number; /** What the key that ends typing in an input says */ readonly submit?: string; /** tvOS: how wide and high the focus has it drawn */ readonly drawn?: readonly number[]; readonly dimmed?: boolean; /** tvOS: how much is left to see at the top and the bottom of what scrolls */ readonly edges?: readonly number[]; readonly tint?: string; readonly frames?: number; /** Whether the image is in the screen's own color format; if not, scrolling has to convert it on the main thread */ readonly suited?: boolean; readonly thick?: number }>
   /** Checks the app registered itself, such as the real state of its audio device */
   ask(name: string): Promise<any>
   /** Quits normally, running all the cleanup */
@@ -85,6 +85,8 @@ const talk = (from: Readable, to: Writable, ended: Promise<unknown>, leave: () =
     dismiss: () => send("dismiss"),
     scroll: (id, y) => send("scroll", { id, y }),
     search: (text) => send("search", { text }),
+    focus: (id) => send("focus", { id }),
+    remote: (key) => send("remote", { key }),
     back: () => send("back"),
     forward: () => send("forward"),
     command: (name) => send("command", { name }),
@@ -109,7 +111,7 @@ export const nativeDriver = async (app: string, env: Record<string, string> = {}
 }
 
 const call = promisify(execFile)
-/** The same on an iOS simulator, which has to be running. app is the .app folder; it is installed again each time, so it is always the one just built */
+/** The same on an iOS or tvOS simulator, which has to be running. app is the .app folder; it is installed again each time, so it is always the one just built */
 export const phoneDriver = async (app: string, simulator: string, env: Record<string, string> = {}, args: ReadonlyArray<string> = []): Promise<NativeDriver> => {
   const id = (await call("plutil", ["-extract", "CFBundleIdentifier", "raw", join(app, "Info.plist")])).stdout.trim()
   await call("xcrun", ["simctl", "install", simulator, app])

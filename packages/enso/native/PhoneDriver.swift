@@ -1,8 +1,9 @@
-// Test driver for iOS, compiled into test builds only (-D DRIVER). The same protocol as Driver.swift, over a socket:
+// Test driver for iOS and tvOS, compiled into test builds only (-D DRIVER). The same protocol as Driver.swift, over a socket:
 // the tests listen, and the app calls them (see src/testing-native.ts).
 //
 // It checks what a finger would hit and then sets off what a touch there does. Taps, swipes and drags themselves are the system's and are not tested here.
-#if DRIVER && os(iOS)
+// On a TV it gives the focus to a control, which has to take it, and then does what Select does there. Where the focus goes from one control to the next is up to the system.
+#if DRIVER && !os(macOS)
 import JavaScriptCore
 import UIKit
 
@@ -87,10 +88,12 @@ final class Driver {
         entry.js.invokeMethod("onPress", withArguments: [])
         break
       }
+      #if os(iOS)
       if let (bar, tab) = tab(id) {
         if bar.tabBarController(bar.bar, shouldSelectTab: tab.item) { bar.bar.selectedTab = tab.item; bar.pick(tab) }
         break
       }
+      #endif
       let view = try reachable(c)
       switch view {
       case let toggle as Toggle:
@@ -123,20 +126,28 @@ final class Driver {
         }
       }
       return list(try menuOf(c), "")
+    #if os(iOS)
     case "swipe":
       guard let box = try reachable(c) as? Box, let swipe = box.swipe else { throw Fail("\(id) cannot be swiped") }
       guard let item = swipe.items().first(where: { $0.title == c["title"] as? String }) else { throw Fail("a swipe offers only \(swipe.items().map(\.title))") }
       item.run()
     case "lift":
       guard let drawer = Covers.shown.lazy.compactMap({ $0 as? Drawer }).first(where: { $0.flex.id == id }), drawer.drag(to: c["height"] as? String ?? "\(Int(c["height"] as! Double))") else { throw Fail("\(id) does not rest at \(c["height"]!)") }
+    #endif
     case "tell":
       guard let handler = try reachable(c).flex.handlers[c["handler"] as! String] else { throw Fail("\(id) has no \(c["handler"]!)") }
       handler(c["value"]!)
     case "open": Links.arrive(URL(string: c["url"] as! String)!)
+    #if os(iOS)
     case "refresh":
       guard let scroll = try find(c) as? Scroll, let control = scroll.refreshControl else { throw Fail("\(id) cannot be pulled down") }
       control.beginRefreshing()
       control.sendActions(for: .valueChanged)
+    #endif
+    #if os(tvOS)
+    case "focus": _ = try reachable(c)
+    case "remote": try remote(c["key"] as! String)
+    #endif
     case "choose":
       guard let select = try reachable(c) as? Select else { throw Fail("not a dropdown") }
       guard select.isEnabled else { throw Fail("\(id) is disabled") }
@@ -164,7 +175,9 @@ final class Driver {
       field.text = c["text"] as? String
       field.sendActions(for: .editingChanged)
     case "keys":
-      guard let field = try reachable(c) as? Input else { throw Fail("not an input") }
+      // On a TV the focus is in the keyboard meanwhile, not on the input it types into
+      let typing = try (find(c) as? Input).flatMap { $0.isFirstResponder ? $0 : nil }
+      guard let field = try typing ?? (reachable(c) as? Input) else { throw Fail("not an input") }
       field.becomeFirstResponder()
       for character in c["text"] as! String { if character == "\r" { _ = field.textFieldShouldReturn(field) } else { field.insertText(String(character)) } }
     case "scroll":
@@ -187,9 +200,13 @@ final class Driver {
     case "dismiss":
       guard let pane = Covers.shown.last as? Pane else { throw Fail("nothing to close") }
       guard !pane.stays else { throw Fail("this cannot be closed by hand") }
+      #if os(tvOS)
+      pane.asked()
+      #else
       let presentation = pane.controller.presentationController!
       closing = true
       pane.controller.dismiss(animated: false) { self.closing = false; pane.presentationControllerDidDismiss(presentation) }
+      #endif
     case "back":
       guard let stack = stacks.last(where: { $0.nav.viewControllers.count > 1 }) else { throw Fail("back is disabled") }
       stack.nav.popViewController(animated: UIView.areAnimationsEnabled)
@@ -199,6 +216,17 @@ final class Driver {
       out["scale"] = 1
       out["moving"] = (view.layer.animationKeys() ?? []).count + (view.layer.sublayers ?? []).reduce(0) { $0 + ($1.animationKeys() ?? []).count }
       if let picture = view as? Picture { out["frames"] = picture.frames; out["suited"] = (picture.layer.contents as! CGImage?)?.colorSpace == screenColors() }
+      if let input = view as? Input { out["submit"] = [UIReturnKeyType.next: "next", .go: "go", .search: "search"][input.returnKeyType] ?? "done" }
+      #if os(tvOS)
+      if let box = view as? Box {
+        // How large the focus has it drawn, with the part of its background that lies beyond its edge
+        let all = box.layer.shadowOpacity == 1 ? box.layer.shadowPath?.boundingBoxOfPath ?? box.bounds : box.bounds
+        out["drawn"] = [all.width * box.transform.a, all.height * box.transform.d].map(Double.init)
+        out["dimmed"] = box.alpha < 1
+      }
+      // What is left to see at the top and at the bottom of what scrolls
+      if let scroll = view as? Scroll { out["edges"] = ((scroll.layer.mask as? CAGradientLayer)?.colors as? [CGColor]).map { [$0.first!, $0.last!].map { Double($0.alpha) } } ?? [1, 1] }
+      #endif
       if let slider = view as? Slider { out["thick"] = Double(slider.thick) }
       return out
     case "ask":
@@ -218,13 +246,19 @@ final class Driver {
   /// What the user has in front: the topmost sheet, or the screen itself with its drawer
   private var fronts: [UIView] {
     if let pane = Covers.shown.last(where: { $0 is Pane }) as? Pane { return [pane.content] }
+    #if os(iOS)
     return Covers.shown.compactMap { ($0 as? Drawer)?.content } + [window.rootViewController!.view]
+    #else
+    return [window.rootViewController!.view]
+    #endif
   }
   private func all() -> [UIView] { fronts.flatMap(all) }
   /// What is visible in it: of tabs the chosen one, of pages the last one
   private func showing(_ view: UIView) -> [UIView] {
     switch view {
+    #if os(iOS)
     case let tabs as Tabs: return ([tabs.current, tabs.accessory] as [UIView?]).compactMap { $0 }
+    #endif
     case let stack as Stack: return stack.kept.last.map { [$0] } ?? []
     default: return inside(view)
     }
@@ -232,10 +266,12 @@ final class Driver {
   private func all(_ view: UIView) -> [UIView] { view.isHidden || (view as? Box)?.flex.leaving == true ? [] : [view] + showing(view).flatMap(all) }
   private var stacks: [Stack] { all().compactMap { $0 as? Stack } }
   private var pages: [Page] { all().compactMap { $0 as? Page } }
+  #if os(iOS)
   private func tab(_ id: String) -> (Tabs, Tab)? {
     for bar in all().compactMap({ $0 as? Tabs }) { if let tab = bar.tabs.first(where: { $0.flex.id == id }) { return (bar, tab) } }
     return nil
   }
+  #endif
   private func find(_ c: [String: Any]) throws -> Control {
     let id = c["id"] as! String
     for view in fronts + [window.rootViewController!.view!] { if let found = all(view).lazy.compactMap({ $0 as? Control }).first(where: { $0.flex.id == id }) { return found } }
@@ -262,6 +298,11 @@ final class Driver {
   private func reachable(_ c: [String: Any]) throws -> Control {
     let view = try find(c), seen = visible(view)
     if let pane = Covers.shown.last as? Pane, !view.isDescendant(of: pane.controller.view) { throw Fail("\(c["id"]!) is behind a dialog") }
+    #if os(tvOS)
+    _ = seen
+    try focus(view, c["id"] as! String)
+    return view
+    #else
     if !(Covers.shown.last is Pane), let drawer = Covers.shown.lazy.compactMap({ $0 as? Drawer }).first, drawer.covering, !view.isDescendant(of: drawer.controller.view) { throw Fail("\(c["id"]!) is behind the drawer") }
     if view.window == nil || seen.isEmpty { throw Fail("\(c["id"]!) is off screen") }
     // A finger goes straight through a switch that is off limits, so what lies behind it says nothing
@@ -275,7 +316,39 @@ final class Driver {
       throw Fail("\(c["id"]!) cannot be touched; the finger would land on \(path.joined(separator: " ← "))", passing: true)
     }
     return view
+    #endif
   }
+  #if os(tvOS)
+  private var focused: UIView? { UIFocusSystem.focusSystem(for: window)?.focusedItem as? UIView }
+  private func name(_ view: UIView?) -> String { view.map { (control($0)?.flex.id).map { "\($0)" } ?? "\(type(of: $0))" } ?? "nothing" }
+  private func focus(_ view: Control, _ id: String) throws {
+    if focused === view { return }
+    guard view.canBecomeFocused else { throw Fail("\(id) cannot have the focus") }
+    if !Focus.give(to: view) { throw Fail("\(id) does not get the focus, which is on \(name(focused))", passing: true) }
+  }
+  private func remote(_ key: String) throws {
+    guard let on = focused else { throw Fail("nothing has the focus") }
+    if key == "select" {
+      if let box = on as? Box { box.act?(NSNull()) } else if let button = on as? UIButton { button.sendActions(for: .primaryActionTriggered) } else { throw Fail("\(name(on)) cannot be pressed") }
+      return
+    }
+    guard let key = Remote.Key(rawValue: key) else { throw Fail("the remote has no \(key)") }
+    for case let listener as Listens in sequence(first: on, next: \.superview) where listener.hears(key) { return listener.tell(key) }
+    guard key == .menu else { throw Fail("nobody listens to \(key) while \(name(on)) has the focus; whether it moves from there only a real remote can tell") }
+    let pane = Covers.shown.last as? Pane
+    if let stack = stacks.last(where: { $0.nav.viewControllers.count > 1 && (pane == nil || $0.isDescendant(of: pane!.content)) }) { stack.nav.popViewController(animated: UIView.areAnimationsEnabled); return }
+    guard let pane else { throw Fail("Menu would leave the app") }
+    if !pane.stays { pane.asked() }
+  }
+  /// Where it is laid out, however much larger the focus has it drawn
+  private func place(_ view: UIView) -> CGRect {
+    var at = CGPoint(x: 0, y: 0), up: UIView? = view
+    while let v = up, v !== window { at.x += v.center.x - v.bounds.width / 2; at.y += v.center.y - v.bounds.height / 2; up = v.superview; if let over = up { at.x -= over.bounds.minX; at.y -= over.bounds.minY } }
+    return CGRect(origin: at, size: view.bounds.size)
+  }
+  #else
+  private func place(_ view: UIView) -> CGRect { view.convert(view.bounds, to: window) }
+  #endif
 
   // MARK: Export
 
@@ -285,9 +358,11 @@ final class Driver {
       if let alert = cover as? Alert {
         return ["type": "alert", "id": alert.flex.id as Any, "text": alert.title, "value": alert.detail, "frame": frame, "children": alert.buttons.map { ["type": "button", "id": $0.id, "text": $0.title, "frame": frame, "children": [Any]()] }]
       }
+      #if os(iOS)
       if let drawer = cover as? Drawer {
         return ["type": "drawer", "id": drawer.flex.id as Any, "value": Double(drawer.at) ?? drawer.at, "frame": frame, "children": drawer.content.subviews.compactMap(describe)]
       }
+      #endif
       let pane = cover as! Pane
       return ["type": pane.kind, "id": pane.flex.id as Any, "text": pane.title, "frame": frame, "children": pane.content.subviews.compactMap(describe)]
     }
@@ -296,9 +371,12 @@ final class Driver {
   }
   private func describe(_ view: UIView) -> [String: Any]? {
     guard let control = view as? Control, !view.isHidden, !(view is Cover), !control.flex.leaving else { return nil }
-    let r = view.convert(view.bounds, to: window), flex = control.flex
+    let r = place(view), flex = control.flex
     var node: [String: Any] = ["type": flex.type, "frame": [r.minX, r.minY, r.width, r.height].map { ($0 * 10).rounded() / 10 }]
     node["id"] = flex.id
+    #if os(tvOS)
+    if view === focused { node["focused"] = true }
+    #endif
     let box = view as? Box
     if box?.gated == true { node["enabled"] = !box!.off }
     if view.alpha < 1, box?.off != true { node["opacity"] = (view.alpha * 100).rounded() / 100 }
@@ -315,16 +393,23 @@ final class Driver {
     case let slider as Slider: node["value"] = slider.value; node["text"] = slider.accessibilityLabel ?? ""
     case let picture as Picture: node["value"] = picture.shown
     case let field as Input: node["text"] = field is Secret ? "" : field.text ?? ""
+    #if os(iOS)
     case let tabs as Tabs: extra = tabs.tabs.map { ["type": "tab-button", "id": $0.flex.id as Any, "text": $0.title, "value": $0 === tabs.current, "frame": node["frame"]!, "children": [Any]()] }
+    #endif
     case let page as Page:
       node["text"] = page.title
       extra = (page.leading + page.actions).map { ["type": "toolbar-button", "id": $0.id, "text": $0.label, "enabled": !$0.off, "frame": node["frame"]!, "children": [Any]()] }
-    case is Box, is Tab: break
+    case is Box: break
+    #if os(iOS)
+    case is Tab: break
+    #endif
     default: node["label"] = view.accessibilityLabel
     }
     if flex.selectable { node["value"] = box?.chosen }
     if flex.handlers["onPress"] != nil || flex.handlers["onDoublePress"] != nil { node["pressable"] = true; if let s = view.accessibilityLabel { node["label"] = s } }
+    #if os(iOS)
     if view is Tab { node["type"] = "tab"; node["id"] = nil }
+    #endif
     node["children"] = showing(view).compactMap(describe) + extra
     return node
   }

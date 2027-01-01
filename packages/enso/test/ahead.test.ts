@@ -17,6 +17,7 @@ const fake = () => {
     timer: (_: number, act: () => void) => { calls.push("timer"); act(); return ++timers },
     clearTimer: (id: unknown) => { calls.push(`clearTimer ${String(id)}`) },
     load: (key: string) => `saved ${key}`,
+    play: (song: string) => { calls.push(`play ${song}`) },
     convert: (text: string) => { calls.push("convert"); return text.toUpperCase() },
   }
   return { native, calls }
@@ -60,12 +61,24 @@ test("what is asked for while catching up comes last, and nothing is lost", () =
   expect(calls.at(-1)).toBe("create row")
 })
 
-test("the app's own functions answer right away", () => {
-  const { native, calls } = fake(), { bridge, arrive } = ahead(native, ["convert"])
+test("the app's own functions wait for the main thread too, unless they have to answer", () => {
+  const { native, calls } = fake(), { bridge, arrive } = ahead(native, ["convert", "play"], ["convert"])
   bridge.create("column")
   expect(bridge.convert("a")).toBe("A")
+  expect(bridge.play("song")).toBeUndefined()
   expect(calls).toEqual(["convert"])
   arrive()
+  expect(calls).toEqual(["convert", "make n1 column", "play song"])
+  bridge.play("another")
+  expect(calls.at(-1)).toBe("play another")
+  expect(bridge.convert("b")).toBe("B")
+})
+
+test("an answer that came too late for JS is not lost in silence", () => {
+  const { native, calls } = fake(), { bridge, arrive } = ahead(native, ["convert"])
+  expect(bridge.convert("a")).toBeUndefined()
+  bridge.create("column")
+  expect(arrive).toThrow("convert: JS asked before there was a window")
   expect(calls).toEqual(["convert", "make n1 column"])
   expect(bridge.convert("b")).toBe("B")
 })

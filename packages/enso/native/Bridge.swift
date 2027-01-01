@@ -8,7 +8,7 @@ import AppKit
 import UIKit
 #endif
 
-/// The system fetches images and audio by itself; it asks here first which request headers to send. Main thread only
+/// Which request headers to send to an address, for images and audio, which the system fetches by itself, and for the requests JS makes. Main thread only
 enum Dress { static var headers: (String) -> [String: String] = { _ in [:] } }
 
 /// JS handed over something of another type than agreed. That one property is skipped and reported
@@ -55,9 +55,9 @@ final class Bridge {
 
   private typealias Named = (name: String, block: Any)
   /// extend: lets the app add a few functions of its own for JS
-  func start(script: URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) throws {
+  func start(script: URL, extend: (_ expose: Expose) -> Void = { _ in }) throws {
     let code = try read(script)
-    prepare(own: named(extend), device: Bridge.about())
+    prepare(own: named(extend).all, device: Bridge.about())
     fillRoots()
     context.evaluateScript(code, withSourceURL: script)
     starting = false
@@ -67,9 +67,9 @@ final class Bridge {
     Faults.running(code)
     return String(decoding: code, as: UTF8.self)
   }
-  private func named(_ extend: (_ expose: (String, Any) -> Void) -> Void) -> [Named] {
-    var own: [Named] = []
-    extend { own.append(($0, $1)) }
+  private func named(_ extend: (_ expose: Expose) -> Void) -> Expose {
+    let own = Expose()
+    extend(own)
     return own
   }
   private let roots = (Node(), Node(), Node())
@@ -77,7 +77,7 @@ final class Bridge {
   private func expose(_ all: [Named], on native: JSValue) { for (name, block) in all { native.setObject(block, forKeyedSubscript: name as NSString) } }
   private var starting = true
 
-  #if os(iOS)
+  #if !os(macOS)
   // MARK: Starting ahead
   // The system needs the main thread for a while before there is a window. JS runs meanwhile, on a thread of its own. What it asks for
   // that belongs to the main thread waits in src/ahead.ts until `arrive`; from then on everything is on the main thread, as usual.
@@ -87,14 +87,14 @@ final class Bridge {
   private var arrived: JSValue?
 
   /// Even finding the script takes a few milliseconds, so that is done over there as well
-  func startAhead(script: @escaping () -> URL, extend: (_ expose: (String, Any) -> Void) -> Void = { _ in }) {
+  func startAhead(script: @escaping () -> URL, extend: (_ expose: Expose) -> Void = { _ in }) {
     let own = named(extend)
-    if !Bridge.opened { late = { [unowned self] in try! start(script: script()) { expose in own.forEach { expose($0.name, $0.block) } } }; return }
+    if !Bridge.opened { late = { [unowned self] in try! start(script: script()) { expose in own.all.forEach { expose($0.name, $0.block) } } }; return }
     let device = Bridge.about()
     let thread = Thread { [self] in
       let script = script(), code = try! read(script)
       let onWindow: @convention(block) (JSValue) -> Void = { [unowned self] in arrived = $0 }
-      prepare(own: own, device: device, more: [("own", own.map(\.name)), ("onWindow", onWindow)])
+      prepare(own: own.all, device: device, more: [("own", own.all.map(\.name)), ("early", own.early), ("onWindow", onWindow)])
       context.evaluateScript(code, withSourceURL: script)
       through.signal()
       Bridge.warmText()
@@ -277,11 +277,13 @@ final class Bridge {
     let picturesSize: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.size { done.call(withArguments: [$0]) } }
     let picturesClear: @convention(block) (JSValue) -> Void = { done in ImageStore.shared.clear { done.call(withArguments: []) } }
     let onQuit: @convention(block) (JSValue) -> Void = { [unowned self] in quitting = $0 }
-    #if os(iOS)
+    #if !os(macOS)
     let onRest: @convention(block) (JSValue) -> Void = { [unowned self] in resting = $0 }
     expose("onRest", onRest)
+    #if os(iOS)
     let feel: @convention(block) (String) -> Void = { Feel.it($0) }
     expose("feel", feel)
+    #endif
     #endif
 
     expose("create", create); expose("set", set); expose("insert", insert); expose("remove", remove)
@@ -306,7 +308,7 @@ final class Bridge {
     #if os(macOS)
     let device = Foundation.Host.current().localizedName ?? "Mac", name = "macOS"
     #else
-    let device = UIDevice.current.name, name = "iOS"
+    let device = UIDevice.current.name, name = platformName
     #endif
     return ["device": device, "version": info["CFBundleShortVersionString"] as? String ?? "0", "build": info["CFBundleVersion"] as? String ?? "0",
             "system": "\(name) \(v.majorVersion).\(v.minorVersion)" + (v.patchVersion > 0 ? ".\(v.patchVersion)" : "")]
@@ -322,7 +324,7 @@ final class Bridge {
     RunLoop.main.add(timer, forMode: .common)
   }
 
-  #if os(iOS)
+  #if !os(macOS)
   /// The app goes to the background: JS hands over what it still has to save, and all of it is written down
   private var resting: JSValue?
   func rest(_ done: @escaping () -> Void) {
@@ -337,8 +339,12 @@ final class Bridge {
     if key.hasPrefix("on") {
       // The visible area comes with every step of scrolling. A few plain numbers are the quickest to hand over; native.ts puts them together
       flex.handlers[key] = key == "onViewport" ? { value.call(withArguments: $0 as? [Double]) } : { value.call(withArguments: [$0]) }
-      #if os(iOS)
+      #if !os(macOS)
+      #if os(tvOS)
+      if Remote.events.contains(key) { ((view as? Box) ?? view.wrapping?.content)?.remote.listen() }
+      #else
       if key == "onRefresh" { (view as? Scroll)?.pullable() }
+      #endif
       if ["onWide", "onEdges", "onScale"].contains(key) { (view as? Screen)?.tell() }
       #endif
       return key == "onViewport" || key == "onResize"
@@ -377,6 +383,9 @@ final class Bridge {
       if let box = view as? Box { box.base = number(raw) } else { view.alpha = number(raw) }
       #endif
       return false
+    #if os(tvOS)
+    case "focus" where !(view is Input): if raw as? Bool == true { Focus.want(view) }; return false
+    #endif
     default:
       if let name = raw as? String, name == "accent" || (key == "kind" && ["primary", "plain", "glass-primary"].contains(name)) { flex.tints[key] = name } else { flex.tints[key] = nil }
       if !view.set(key, raw) { Faults.note("UnknownProperty", "native does not know this property", on: view, key) }
@@ -397,7 +406,7 @@ final class Bridge {
   private func release(_ view: PView) {
     if let flex = control(view)?.flex { flex.handlers = [:]; flex.menu = nil; flex.swipe = nil }
     inside(view).forEach(release)
-    #if os(iOS)
+    #if !os(macOS)
     (view as? Cover)?.close()
     #endif
   }

@@ -50,7 +50,7 @@ enum Faults {
     #if os(macOS)
     let name = "macOS", key = "hw.model"
     #else
-    let name = "iOS", key = "hw.machine"
+    let name = platformName, key = "hw.machine"
     #endif
     var size = 0, model = "?"
     sysctlbyname(key, nil, &size, nil, 0)
@@ -305,7 +305,11 @@ private enum Crash {
     _ = backtrace(crashFrames!, 30) // the first call loads what it needs, which is too late inside the handler
     // If the main thread ran out of stack, the handler needs some of its own
     var spare = stack_t(ss_sp: .allocate(byteCount: 1 << 16, alignment: 16), ss_size: 1 << 16, ss_flags: 0)
+    #if os(tvOS) // does not allow it: running out of stack goes unreported there
+    _ = spare
+    #else
     sigaltstack(&spare, nil)
+    #endif
     for signal in names.keys {
       var action = sigaction()
       action.__sigaction_u.__sa_sigaction = onCrash

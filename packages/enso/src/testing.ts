@@ -5,6 +5,7 @@ import { Effect, Exit, Layer, Scope } from "effect"
 import { Kit } from "./kit.js"
 import { Mac } from "./mac.js"
 import { Phone } from "./phone.js"
+import { Tv } from "./tv.js"
 import { Host, type HostOps, mount, type View } from "./render.js"
 
 export interface Node {
@@ -15,6 +16,8 @@ export interface Node {
   readonly enabled?: unknown
   readonly pressable?: boolean
   readonly label?: string
+  /** tvOS: it has the focus */
+  readonly focused?: boolean
   /** Only present when faded */
   readonly opacity?: number
   /** The text is taller than its space and gets cut off; only the real app can tell */
@@ -61,6 +64,10 @@ export interface Driver {
   /** iOS: swipes this row to the left and picks what it offers; pulls this scroller down at the top */
   swipe(id: string, title: string): Promise<void>
   refresh(id: string): Promise<void>
+  /** tvOS: gives it the focus, which fails for what cannot have it. press does that as well */
+  focus(id: string): Promise<void>
+  /** tvOS: a button of the remote, for whatever has the focus. A direction nobody listens to is an error: where the focus moves depends on where things are, and on the system */
+  remote(key: "up" | "down" | "left" | "right" | "select" | "menu" | "play"): Promise<void>
   back(): Promise<void>
   forward(): Promise<void>
   /** Triggers a command in the menu bar */
@@ -183,7 +190,7 @@ export const memory = (read?: Reader) => {
     },
     remove: (n: Mem) => { detach(n); kill(n) },
   }
-  return { ops, stats, layer: Layer.mergeAll(Layer.succeed(Host, ops), Layer.succeed(Kit, ops), Layer.succeed(Mac, ops), Layer.succeed(Phone, ops)) }
+  return { ops, stats, layer: Layer.mergeAll(Layer.succeed(Host, ops), Layer.succeed(Kit, ops), Layer.succeed(Mac, ops), Layer.succeed(Phone, ops), Layer.succeed(Tv, ops)) }
 }
 
 const tick = () => new Promise<void>((r) => setTimeout(r, 0))
@@ -191,7 +198,7 @@ const tick = () => new Promise<void>((r) => setTimeout(r, 0))
 /** Mounts one or more UIs in memory and returns a Driver to operate them. */
 export const memoryDriver = async <R>(
   views: ReadonlyArray<View<never, R>>,
-  services: Layer.Layer<Exclude<R, Host | Kit | Mac | Phone | Scope.Scope>>,
+  services: Layer.Layer<Exclude<R, Host | Kit | Mac | Phone | Tv | Scope.Scope>>,
   size = { width: 880, height: 700 },
   read?: Reader,
 ): Promise<Driver & { readonly stats: { created: number; sets: number; live: number }; /** The user picks another text size */ readonly rescale: (to: number) => Promise<void>; /** Everything this control has been told, for one the app adds itself: here there is only its name */ readonly told: (id: string) => Readonly<Record<string, unknown>> }> => {
@@ -235,10 +242,9 @@ export const memoryDriver = async <R>(
       const next = { x: n.props.sideways ? at : 0, y: n.props.sideways ? 0 : at, top: 0, ...room(n) }
       if (JSON.stringify(n.props.reported) !== JSON.stringify(next)) { n.props.reported = next; n.props.onViewport(next) }
     }
+    refocus()
     await tick()
   }
-  await settle()
-
   const panes = () => every().filter((n) => n.type === "pane" || n.type === "alert")
   const sheet = () => panes().findLast((n) => !["window", "mini"].includes(n.props.kind))
   /** What is in front: the topmost sheet, or everything */
@@ -277,7 +283,34 @@ export const memoryDriver = async <R>(
     hand.drag({ phase, y: hand.y })
     await settle()
   }
+  // ---- tvOS: the focus. Wherever there is some of it in the UI, pressing something also gives it that ----
+  const around = (n: Mem | undefined): Mem[] => (n ? [n, ...around(n.parent)] : [])
+  const focusable = (n: Mem) => n.props.enabled !== false && !!(n.props.onPress || n.props.onDoublePress || n.props.onMove || ["button", "icon-button", "toggle", "slider", "select", "input", "password"].includes(n.type))
+  let focused: Mem | undefined
+  /** What in it had the focus last */
+  const wanting = new WeakSet<Mem>(), recent = new WeakMap<Mem, Mem>()
+  const focus = (next: Mem | undefined) => {
+    const old = around(focused), now = around(next)
+    focused = next
+    for (const n of now) recent.set(n, next!)
+    for (const n of old) if (!n.dead && !now.includes(n) && !["input", "password"].includes(n.type)) n.props.onFocus?.(false)
+    for (const n of now) if (!old.includes(n) && !["input", "password"].includes(n.type)) n.props.onFocus?.(true)
+  }
+  /** Like the system: what asks for it gets it, and when its place is gone it goes to what had it last in front, or to the first thing there */
+  const refocus = () => {
+    const reachable = front()
+    if (!every().some((n) => n.props.onMove || n.props.focus !== undefined || n.props.group)) return
+    for (const n of reachable) {
+      if (["input", "password"].includes(n.type)) continue
+      if (n.props.focus && !wanting.has(n)) { wanting.add(n); const into = focusable(n) ? n : all(n).find(focusable); if (into) focus(into) } else if (!n.props.focus) wanting.delete(n)
+    }
+    if (!focused || focused.dead || !reachable.includes(focused) || !focusable(focused)) {
+      const can = (n: Mem | undefined) => !!n && reachable.includes(n) && focusable(n)
+      focus(reachable.map((n) => recent.get(n)).find(can) ?? reachable.find(focusable))
+    }
+  }
   const chrome = () => every().find((n) => n.type === "chrome")?.props ?? {}
+  await settle()
   const fire = (f: ((x?: any) => void) | undefined, why: string) => async (x?: unknown) => {
     if (!f) throw new Error(why)
     f(x)
@@ -292,6 +325,7 @@ export const memoryDriver = async <R>(
     value: n.type === "image" ? n.props.source : n.type === "scroll" ? n.props.reveal?.id : n.type === "drawer" ? n.props.at : n.type === "select" ? undefined : n.type === "password" ? undefined : n.props.selected ?? n.props.lit ?? n.props.value,
     enabled: n.type.endsWith("button") || n.type === "select" ? n.props.enabled !== false : n.props.enabled === undefined ? undefined : n.props.enabled !== false,
     pressable: n.props.onPress || n.props.onDoublePress ? true : undefined,
+    focused: n === focused ? true : undefined,
     opacity: typeof n.props.opacity === "number" && n.props.opacity < 1 ? n.props.opacity : undefined,
     ...(n.type === "tab" && { id: undefined }),
     children: [
@@ -343,8 +377,9 @@ export const memoryDriver = async <R>(
         const pages = all(tab).find((n) => n.type === "stack")
         return pages && pages.children.length > 1 ? fire(pages.props.onBack, "")(1) : settle()
       }
-      const { type, props } = reach(id)
+      const node = reach(id), { type, props } = node
       if (props.enabled === false) throw new Error(`${id} is disabled`)
+      if (focused) focus(node)
       if (type === "toggle") return fire(props.onChange, "not a toggle")(!props.value)
       await fire(props.onPress ?? props.onDoublePress, `${id} cannot be pressed`)()
     },
@@ -424,6 +459,27 @@ export const memoryDriver = async <R>(
     back: () => {
       const pages = front().findLast((n) => n.type === "stack" && n.children.length > 1)
       return pages ? fire(pages.props.onBack, "")(pages.children.length - 1) : fire(chrome().canGoBack ? chrome().onBack : undefined, "back is disabled")()
+    },
+    focus: async (id) => {
+      const node = reach(id)
+      if (!focusable(node)) throw new Error(`${id} cannot have the focus`)
+      focus(node)
+      await settle()
+    },
+    remote: async (key) => {
+      if (!focused) throw new Error("nothing has the focus")
+      const { type, props } = focused, by = (name: string) => around(focused).find((n) => n.props[name] && n.props.enabled !== false)
+      if (key === "select") return fire(type === "toggle" ? () => props.onChange(!props.value) : props.onPress ?? props.onDoublePress, "it cannot be pressed")()
+      if (key === "play") return fire(by("onPlayPause")?.props.onPlayPause, "nobody listens to play")()
+      if (key === "menu") {
+        const keeps = around(focused).find((n) => n.props.onExit && n.props.keepsExit !== false), top = sheet(), pages = front().findLast((n) => n.type === "stack" && n.children.length > 1)
+        if (keeps) return fire(keeps.props.onExit, "")()
+        if (pages) return fire(pages.props.onBack, "")(pages.children.length - 1)
+        if (top) return top.props.stays ? settle() : fire(top.props.onClose, "")()
+        throw new Error("Menu would leave the app")
+      }
+      if (type === "slider" && (key === "left" || key === "right")) return fire(props.onChange, "")(Math.max(0, Math.min(props.max, props.value + (key === "left" ? -1 : 1) * props.max / 20)))
+      await fire(props.onMove, `nobody listens to ${key}; whether the focus moves only a real remote can tell`)(key)
     },
     forward: () => fire(chrome().canGoForward ? chrome().onForward : undefined, "forward is disabled")(),
     command: async (name) => {

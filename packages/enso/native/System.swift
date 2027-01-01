@@ -22,7 +22,12 @@ final class Disk {
     folder = ProcessInfo.processInfo.environment["STORE"].map { URL(fileURLWithPath: $0) }
       ?? FileManager.default.temporaryDirectory.appendingPathComponent("enso-\(UUID().uuidString)")
     #else
-    folder = FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier!)
+    #if os(tvOS)
+    let place = FileManager.SearchPathDirectory.cachesDirectory // the only one an app may write to there; the system can empty it while the app is not running
+    #else
+    let place = FileManager.SearchPathDirectory.applicationSupportDirectory
+    #endif
+    folder = FileManager.default.urls(for: place, in: .userDomainMask)[0].appendingPathComponent(Bundle.main.bundleIdentifier!)
     #endif
     try? FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
   }
@@ -124,7 +129,7 @@ enum Outside {
     #elseif os(macOS)
     guard let from = from ?? NSApp.keyWindow?.contentView else { return }
     NSSharingServicePicker(items: [what]).show(relativeTo: from.bounds, of: from, preferredEdge: .minY)
-    #else
+    #elseif os(iOS)
     guard let window = from?.window ?? Outside.window, var top = window.rootViewController else { return }
     while let next = top.presentedViewController, !next.isBeingDismissed { top = next }
     let sheet = UIActivityViewController(activityItems: [what], applicationActivities: nil), source = from ?? window
@@ -146,7 +151,11 @@ enum Outside {
   static func copy(_ text: String) { NSPasteboard.general.clearContents(); NSPasteboard.general.setString(text, forType: .string) }
   static func open(_ url: URL) { NSWorkspace.shared.open(url) }
   #else
+  #if os(tvOS) // has nothing to share with, and no clipboard
+  static func copy(_ text: String) {}
+  #else
   static func copy(_ text: String) { UIPasteboard.general.string = text }
+  #endif
   static func open(_ url: URL) { UIApplication.shared.open(url) }
   #endif
 }
@@ -167,6 +176,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
     UNUserNotificationCenter.current().requestAuthorization(options: [.alert]) { yes, _ in DispatchQueue.main.async { done(yes) } }
   }
   private func send(_ title: String, _ subtitle: String, _ cover: URL?) {
+    #if !os(tvOS) // shows none
     let content = UNMutableNotificationContent(), center = UNUserNotificationCenter.current()
     content.title = title
     content.subtitle = subtitle
@@ -174,6 +184,7 @@ final class Notes: NSObject, UNUserNotificationCenterDelegate {
     if let cover, let picture = try? UNNotificationAttachment(identifier: "cover", url: cover) { content.attachments = [picture] }
     center.delegate = self
     center.add(UNNotificationRequest(identifier: UUID().uuidString, content: content, trigger: nil)) { if let error = $0 { print("notification not sent: \(error.localizedDescription)") } }
+    #endif
   }
   #endif
   /// Show it even while the app is in use
@@ -206,7 +217,7 @@ final class Web {
     var request = URLRequest(url: url, timeoutInterval: timeout / 1000)
     request.httpMethod = method
     request.httpBody = body.map { Data($0.utf8) }
-    for (name, value) in headers { request.setValue(value, forHTTPHeaderField: name) }
+    for some in [Dress.headers(address), headers] { for (name, value) in some { request.setValue(value, forHTTPHeaderField: name) } }
     let task = session.dataTask(with: request) { data, response, error in
       DispatchQueue.main.async { [self] in
         guard tasks.removeValue(forKey: id) != nil else { return } // Cancelled: say nothing more

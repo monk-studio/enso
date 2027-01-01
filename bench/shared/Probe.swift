@@ -71,6 +71,44 @@ final class Probe: NSObject {
     return nil
   }
 
+  #if os(tvOS)
+  /// From the top of one row of tiles to the next, and a tile's own height
+  static let step: CGFloat = 280, tile: CGFloat = 240
+  /// Every tile between these heights, in the list's own coordinates. Asked of the focus system, as SwiftUI need not have a view for each
+  private static func tiles(_ list: UIScrollView, _ from: CGFloat, _ to: CGFloat) -> [CGRect] {
+    var found: [CGRect] = []
+    func look(_ container: any UIFocusItemContainer, _ depth: Int) {
+      let space = container.coordinateSpace
+      for item in container.focusItems(in: list.convert(CGRect(x: 0, y: from, width: list.bounds.width, height: to - from), to: space)) {
+        let frame = list.convert(item.frame, from: space)
+        if item.canBecomeFocused, abs(frame.midX.truncatingRemainder(dividingBy: 1)) < 1.1, frame.width > 400, frame.width < 450 { found.append(frame) }
+        else if depth < 8, let inner = item.focusItemContainer { look(inner, depth + 1) }
+      }
+    }
+    look(list, 0)
+    return found
+  }
+  /// Four tiles in each row that shows
+  private static func covered(_ list: UIScrollView) -> Double {
+    let from = max(0, list.contentOffset.y), to = min(list.contentSize.height, list.contentOffset.y + list.bounds.height)
+    let there = Dictionary(grouping: tiles(list, from, to)) { Int(($0.midY / step).rounded(.down)) }.mapValues { Set($0.map { Int($0.midX / 100) }).count }
+    let rows = Int((from + tile / 2) / step)...max(0, Int((to - tile / 2) / step))
+    return Double(rows.reduce(0) { $0 + min(4, there[$1] ?? 0) }) / Double(rows.count * 4)
+  }
+  /// The first three rows are colored where their tiles are, on black
+  private static func drawn(_ list: UIScrollView) -> Bool {
+    let window = list.window!, w = Int(window.bounds.width), h = Int(window.bounds.height)
+    var pixels = [UInt8](repeating: 0, count: w * h * 4)
+    let context = CGContext(data: &pixels, width: w, height: h, bitsPerComponent: 8, bytesPerRow: w * 4, space: CGColorSpaceCreateDeviceRGB(), bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    context.translateBy(x: 0, y: CGFloat(h))
+    context.scaleBy(x: 1, y: -1)
+    UIGraphicsPushContext(context)
+    window.drawHierarchy(in: window.bounds, afterScreenUpdates: false)
+    UIGraphicsPopContext()
+    let some = tiles(list, 0, 3 * step - 1).map { list.convert(CGPoint(x: $0.midX, y: $0.minY + 60), to: nil) }.filter { $0.y > 0 && Int($0.y) < h }
+    return some.count >= 12 && some.allSatisfy { at in (0..<3).reduce(0) { $0 + Int(pixels[(Int(at.y) * w + Int(at.x)) * 4 + $1]) } > 60 }
+  }
+  #else
   /// Whether the first ten rows are really there to see: the colored tile of each, and white next to it
   private static func drawn(_ list: UIScrollView) -> Bool {
     let window = list.window!, w = Int(window.bounds.width), h = Int(window.bounds.height)
@@ -105,6 +143,7 @@ final class Probe: NSObject {
     for (a, b) in spans where b > end { sum += b - max(a, end); end = b }
     return Double(sum / max(1, to - from))
   }
+  #endif
 
   // ---- Scrolling: so many points a second, one step per frame ----
 
@@ -113,6 +152,9 @@ final class Probe: NSObject {
   private var works: [Double] = [], gaps: [Double] = [], blanks: [Double] = [], late = 0
 
   private func next() {
+    #if os(tvOS)
+    if scrolls.count == phases.count, moves.count < paces.count { return walk() }
+    #endif
     guard let list, scrolls.count < phases.count else { return finish() }
     list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top), animated: false)
     speed = phases[scrolls.count]
@@ -125,6 +167,33 @@ final class Probe: NSObject {
       link!.add(to: .main, forMode: .common)
     }
   }
+
+  #if os(tvOS)
+  // ---- The focus: down by one row, so many times a second, through the system's own engine as if someone pressed the remote ----
+
+  private let paces = (ProcessInfo.processInfo.environment["BENCH_PACES"] ?? "").split(separator: ",").compactMap { Double($0) }
+  private var moves: [[String: Any]] = [], walking = false, asked = 0, first = 0
+
+  private func row() -> Int {
+    guard let list, let item = UIFocusSystem.focusSystem(for: list)?.focusedItem, let space = item.parentFocusEnvironment?.focusItemContainer?.coordinateSpace else { return -1 }
+    return Int((list.convert(item.frame, from: space).midY / Probe.step).rounded(.down))
+  }
+  private func down() {
+    guard let list, let system = UIFocusSystem.focusSystem(for: list) else { return }
+    asked += 1
+    _ = unsafeBitCast(dlsym(UnsafeMutableRawPointer(bitPattern: -2), "bench_down"), to: (@convention(c) (UIFocusSystem) -> Bool).self)(system) // see tv/down.m
+  }
+  private func walk() {
+    guard let list else { return finish() }
+    list.setContentOffset(CGPoint(x: 0, y: -list.adjustedContentInset.top), animated: false)
+    speed = paces[moves.count]
+    DispatchQueue.main.asyncAfter(deadline: .now() + 1) { [self] in
+      works = []; gaps = []; blanks = []; late = 0; started = 0; own = 0; asked = 0; first = row(); walking = true
+      link = CADisplayLink(target: self, selector: #selector(step))
+      link!.add(to: .main, forMode: .common)
+    }
+  }
+  #endif
 
   @objc private func step(_ link: CADisplayLink) {
     guard let list else { return }
@@ -146,6 +215,10 @@ final class Probe: NSObject {
     let after = Probe.clock(CLOCK_THREAD_CPUTIME_ID)
     own += after - begin
     turn = after
+    #if os(tvOS)
+    // What a move costs belongs to the app
+    if walking { if speed > 0, passed < seconds - 1, passed * speed >= Double(asked) { down() }; return }
+    #endif
     let end = list.contentSize.height - list.bounds.height
     list.contentOffset.y = min(end, -list.adjustedContentInset.top + passed * speed)
   }
@@ -154,13 +227,21 @@ final class Probe: NSObject {
     let all = Probe.clock(CLOCK_PROCESS_CPUTIME_ID) - cpu - own, mine = Probe.clock(CLOCK_THREAD_CPUTIME_ID) - main - own
     link.invalidate()
     let sorted = works.sorted(), at = { (p: Double) in (sorted[min(sorted.count - 1, Int(Double(sorted.count) * p))] * 1000) }
-    scrolls.append([
+    let numbers: [String: Any] = [
       "speed": speed, "frames": works.count, "seconds": passed, "hz": (Double(gaps.count) / gaps.reduce(0, +)).rounded(), "late": late,
       "main_p50_ms": at(0.5), "main_p95_ms": at(0.95), "main_p99_ms": at(0.99), "main_max_ms": sorted.last! * 1000,
       "main_cpu": mine / passed, "cpu": all / passed, "probe_ms": own / Double(works.count) * 1000,
       "blank_mean": blanks.reduce(0, +) / Double(blanks.count), "blank_max": blanks.max()!, "blank_frames": Double(blanks.filter { $0 > 0.001 }.count) / Double(blanks.count),
       "reached": list!.contentOffset.y,
-    ])
+    ]
+    #if os(tvOS)
+    if walking {
+      walking = false
+      moves.append(numbers.merging(["asked": asked, "moved": row() - first, "from": first]) { $1 })
+      return next()
+    }
+    #endif
+    scrolls.append(numbers)
     next()
   }
 
@@ -169,6 +250,9 @@ final class Probe: NSObject {
     result["memory_after_mb"] = memory.now
     result["memory_peak_mb"] = memory.peak
     result["scrolls"] = scrolls
+    #if os(tvOS)
+    result["moves"] = moves
+    #endif
     // What would make an iPhone slower, or its texts more work
     result["heat"] = ProcessInfo.processInfo.thermalState.rawValue
     result["saving_power"] = ProcessInfo.processInfo.isLowPowerModeEnabled

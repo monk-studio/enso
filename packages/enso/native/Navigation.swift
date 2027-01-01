@@ -1,6 +1,6 @@
 // Tabs, pages and what covers them, matching src/phone.ts. JS holds lists; the system's view controllers follow them,
 // and tell JS when the user went back or closed something by hand.
-#if os(iOS)
+#if !os(macOS)
 import JavaScriptCore
 import UIKit
 
@@ -18,21 +18,25 @@ class Holder: UIViewController {
   }
   required init?(coder: NSCoder) { fatalError() }
   /// What shows wherever the content does not
-  var paper = UIColor.systemBackground { didSet { root.backgroundColor = paper } }
+  var paper = backdrop { didSet { root.backgroundColor = paper } }
   /// Draws its own header, so the system keeps no room for one: not at the top, and not in a column at the side as on an iPhone Duo
   var bare = false { didSet { root.bare = bare } }
   override func loadView() { root.backgroundColor = paper; view = root }
+  #if os(iOS)
   @available(iOS 27.1, *)
   override var preferredVerticalBarBehavior: UIVerticalBarBehavior { bare ? .disabled : .automatic }
   /// Pages that fill it have the say. Those in a card at the side have not: the column is not theirs
   @available(iOS 27.1, *)
   override var childForPreferredVerticalBarBehavior: UIViewController? { filling }
+  #endif
   private var filling: UIViewController? { children.last { ($0 as? UINavigationController)?.viewControllers.isEmpty != true && $0.view.convert($0.view.bounds, to: view).size == view.bounds.size } }
   private weak var filled: UIViewController?
   /// What scrolls under the bars: those shrink and blur along with it
   override func viewDidLayoutSubviews() {
     super.viewDidLayoutSubviews()
+    #if os(iOS)
     if filling !== filled { filled = filling; if #available(iOS 27.1, *) { setNeedsUpdateOfVerticalBarConfiguration() } }
+    #endif
     let scroll = children.isEmpty ? Holder.scroller(in: root) : nil
     if contentScrollView(for: .top) !== scroll { setContentScrollView(scroll) }
   }
@@ -83,7 +87,7 @@ final class Screen: UIView, Edged, Wrapper {
   override func didMoveToWindow() {
     super.didMoveToWindow()
     window?.overrideUserInterfaceStyle = scheme
-    window?.tintColor = accentColor
+    window?.tintColor = windowTint
     tell()
   }
   override func safeAreaInsetsDidChange() { super.safeAreaInsetsDidChange(); tell() }
@@ -108,6 +112,8 @@ final class Screen: UIView, Edged, Wrapper {
 }
 
 // MARK: Tabs
+
+#if os(iOS)
 
 /// One tab. It takes no part in the layout around it: the system decides when and where it shows
 final class Tab: UIView, Wrapper {
@@ -224,6 +230,8 @@ final class Tabs: UIView, Edged, Keeper, UITabBarControllerDelegate {
   func pick(_ tab: Tab) { flex.handlers["onSelect"]?(tab.flex.id ?? ""); changed() }
 }
 
+#endif
+
 // MARK: Pages
 
 final class Stack: UIView, Edged, Keeper, UINavigationControllerDelegate {
@@ -249,14 +257,21 @@ final class Stack: UIView, Edged, Keeper, UINavigationControllerDelegate {
     let have = nav.viewControllers, want = pages.map(\.holder), same = zip(have, want).prefix { $0 === $1 }.count
     if same == have.count, same == want.count { return }
     // A page that comes in while its drawer rises comes at once: halfway through, it would still have the height from before
+    #if os(iOS)
     let rising = sequence(first: superview, next: { $0?.superview }).lazy.compactMap { ($0 as? Drawer.Inside)?.drawer }.first?.rising == true
+    #else
+    let rising = false
+    #endif
     let animated = !have.isEmpty && !rising && UIView.areAnimationsEnabled
     if have.isEmpty { top(want.last, animated: false) }
     if same == have.count, want.count == same + 1 { nav.pushViewController(want[same], animated: animated) }
     else if same == want.count, same > 0 { nav.popToViewController(want[same - 1], animated: animated) }
     else { nav.setViewControllers(want, animated: animated && want.last !== have.last) }
   }
-  func navigationController(_ nav: UINavigationController, willShow controller: UIViewController, animated: Bool) { top(controller, animated: animated) }
+  func navigationController(_ nav: UINavigationController, willShow controller: UIViewController, animated: Bool) {
+    top(controller, animated: animated)
+  }
+  #if os(iOS)
   private weak var usual: UIGestureRecognizerDelegate?
   /// Allows the swipe wherever there is a page to go back to
   private final class Swipes: NSObject, UIGestureRecognizerDelegate {
@@ -265,13 +280,16 @@ final class Stack: UIView, Edged, Keeper, UINavigationControllerDelegate {
     func gestureRecognizerShouldBegin(_ gesture: UIGestureRecognizer) -> Bool { nav.viewControllers.count > 1 && nav.transitionCoordinator == nil }
   }
   private lazy var swipes = Swipes(nav)
+  #endif
   /// A page without a bar hides the system's. That also turns off going back with a swipe, so it is turned on again here
   private func top(_ controller: UIViewController?, animated: Bool) {
     let bare = (controller as? Holder)?.bare == true
     if nav.isNavigationBarHidden != bare { nav.setNavigationBarHidden(bare, animated: animated) }
+    #if os(iOS)
     guard let edge = nav.interactivePopGestureRecognizer, let content = nav.interactiveContentPopGestureRecognizer else { return }
     if bare, edge.delegate !== swipes { usual = edge.delegate; edge.delegate = swipes; content.delegate = swipes }
     else if !bare, edge.delegate === swipes { edge.delegate = usual; content.delegate = usual }
+    #endif
   }
   /// The user went back by hand. A swipe that was called off does not get here
   func navigationController(_ nav: UINavigationController, didShow controller: UIViewController, animated: Bool) {
@@ -300,14 +318,27 @@ final class Page: UIView, Wrapper, Lists {
   init() {
     super.init(frame: .zero)
     addSubview(content)
+    #if os(iOS)
     item.backButtonDisplayMode = .minimal
     item.largeTitleDisplayMode = .never
+    #endif
   }
   required init?(coder: NSCoder) { fatalError() }
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
-    case "title": title = value as? String ?? ""; item.title = title
+    case "title": title = value as? String ?? ""; name()
+    #if os(tvOS)
+    case "titleColor":
+      // The bar pays no attention to a color, so the title is a view of our own that looks the same otherwise
+      let label = item.titleView as? UILabel ?? UILabel()
+      label.font = .systemFont(ofSize: 57, weight: .bold)
+      label.textColor = platformColor(value as? String ?? "label")
+      item.titleView = label
+      name()
+    #endif
+    #if os(iOS)
     case "subtitle": item.subtitle = value as? String
+    #endif
     case "bare": holder.bare = value as? Bool ?? false
     case "background": holder.paper = platformColor(value as? String ?? "")
     default: return content.set(key, value)
@@ -315,6 +346,10 @@ final class Page: UIView, Wrapper, Lists {
     return true
   }
   func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
+  private func name() {
+    item.title = title
+    if let label = item.titleView as? UILabel { label.text = title; label.sizeToFit() }
+  }
 
   /// A button in the bar at the top
   struct Entry { let id: String, label: String, look: String, off: Bool, js: JSValue }
@@ -380,7 +415,12 @@ enum Covers {
   private static func catchUp() {
     if busy { return }
     let same = zip(wanted, shown).prefix { $0 === $1 }.count
-    let moves = { (cover: Cover) in UIView.areAnimationsEnabled && !(cover is Drawer) } // a drawer belongs to the screen, and is there with it
+    let moves = { (cover: Cover) in
+      #if os(iOS)
+      if cover is Drawer { return false }
+      #endif
+      return UIView.areAnimationsEnabled
+    } // a drawer belongs to the screen, and is there with it
     let done = { busy = false; catchUp() }
     if shown.count > same {
       let under = shown[same].controller.presentingViewController, animated = moves(shown[same])
@@ -405,11 +445,12 @@ enum Covers {
 final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelegate {
   let content = Box(.column)
   var flex: Flex { content.flex }
-  private(set) var kind = "sheet", title = "", bare = false, stays = false
+  private(set) var kind = "sheet", title = "", bare = false, stays = false, bleeds = false
   /// The content is drawn there; this view itself stays where JS put it and shows nothing
   private final class Inside: UIView, Wrapper {
     unowned let pane: Pane
     var content: Box { pane.content }
+    var edged: Bool { pane.bleeds }
     var flex: Flex { pane.content.flex }
     init(_ pane: Pane) { self.pane = pane; super.init(frame: .zero); addSubview(pane.content) }
     required init?(coder: NSCoder) { fatalError() }
@@ -417,6 +458,16 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
   }
   private lazy var holder = Holder(Inside(self), safe: kind == "sheet")
+  #if os(tvOS)
+  private(set) lazy var controller: UIViewController = {
+    holder.modalPresentationStyle = .overFullScreen
+    // Menu closes it. The system would do that by itself, without asking JS
+    holder.view.addGestureRecognizer(Presses(hears: { [unowned self] in $0 == .menu && !deeper(content) }, tell: { [unowned self] _ in if !stays { asked() } }))
+    return holder
+  }()
+  /// There is a page in it to go back from first
+  private func deeper(_ view: UIView) -> Bool { (view as? Stack).map { $0.nav.viewControllers.count > 1 } ?? false || view.subviews.contains(where: deeper) }
+  #else
   private(set) lazy var controller: UIViewController = {
     let controller: UIViewController
     if bare { controller = holder } else {
@@ -451,6 +502,7 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     let content = flex.height ?? ceil(content.natural(width).height)
     return content + (bare ? 0 : holder.viewIfLoaded?.window == nil ? 60 : holder.root.safeAreaInsets.top)
   }
+  #endif
 
   init() { super.init(frame: .zero); flex.detached = true; isHidden = true }
   required init?(coder: NSCoder) { fatalError() }
@@ -459,6 +511,7 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     case "kind": kind = value as? String ?? "sheet"
     case "title": title = value as? String ?? ""; if window != nil { holder.title = title }
     case "bare": bare = value as? Bool ?? false
+    case "bleeds": bleeds = value as? Bool ?? false
     case "stays": stays = value as? Bool ?? false; if window != nil { controller.isModalInPresentation = stays }
     default: return content.set(key, value)
     }
@@ -475,6 +528,7 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
   }
 }
 
+#if os(iOS)
 /// A sheet that is part of the screen: it rests at one of a few heights and never goes away, and what is behind it stays within reach
 final class Drawer: UIView, Cover, Wrapper, UISheetPresentationControllerDelegate {
   let content = Box(.overlay)
@@ -563,6 +617,8 @@ final class Drawer: UIView, Cover, Wrapper, UISheetPresentationControllerDelegat
   /// Nothing behind it can be touched when it is this high
   var covering: Bool { behind.isEmpty || place(at) > place(behind) }
 }
+
+#endif
 
 /// The system's own question
 final class Alert: UIView, Cover, Lists {

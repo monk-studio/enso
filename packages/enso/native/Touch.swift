@@ -1,8 +1,30 @@
-// What fingers do on iOS: tap, hold for a menu, swipe a row aside, pick a row up to move it.
-#if os(iOS)
+// What fingers do on iOS: tap, hold for a menu, swipe a row aside, pick a row up to move it. What a TV has instead is in TV.swift.
+#if !os(macOS)
 import JavaScriptCore
 import UIKit
 
+/// Holding a finger on it opens its menu; on a TV, holding Select
+final class Held: NSObject, UIContextMenuInteractionDelegate {
+  private unowned let box: Box
+  private lazy var interaction = UIContextMenuInteraction(delegate: self)
+  init(_ box: Box) { self.box = box }
+  func update() { if box.flex.menu != nil { if interaction.view == nil { box.addInteraction(interaction) } } else if interaction.view != nil { box.removeInteraction(interaction) } }
+  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
+    let items = menuItems(box.flex.openMenu())
+    return items.isEmpty ? nil : UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
+  }
+  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
+    guard box.window != nil else { return nil }
+    let look = UIPreviewParameters(), edge = min(box.bounds.width, box.bounds.height) < 80 ? 0.0 : -6.0
+    look.backgroundColor = cardColor
+    look.visiblePath = UIBezierPath(roundedRect: box.bounds.insetBy(dx: edge, dy: edge), cornerRadius: max(box.radius, 12))
+    return UITargetedPreview(view: box, parameters: look)
+  }
+}
+
+#endif
+
+#if os(iOS)
 extension Box {
   // A container that is only for layout does not block touches; what is below stays within reach
   override func hitTest(_ point: CGPoint, with event: UIEvent?) -> UIView? {
@@ -51,25 +73,6 @@ extension Box {
       return inner + (swipe?.items() ?? []).map { item in UIAccessibilityCustomAction(name: item.title) { _ in item.run(); return true } }
     }
     set {}
-  }
-}
-
-/// Holding a finger on it opens its menu
-final class Held: NSObject, UIContextMenuInteractionDelegate {
-  private unowned let box: Box
-  private lazy var interaction = UIContextMenuInteraction(delegate: self)
-  init(_ box: Box) { self.box = box }
-  func update() { if box.flex.menu != nil { if interaction.view == nil { box.addInteraction(interaction) } } else if interaction.view != nil { box.removeInteraction(interaction) } }
-  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configurationForMenuAtLocation location: CGPoint) -> UIContextMenuConfiguration? {
-    let items = menuItems(box.flex.openMenu())
-    return items.isEmpty ? nil : UIContextMenuConfiguration(actionProvider: { _ in UIMenu(children: items) })
-  }
-  func contextMenuInteraction(_ interaction: UIContextMenuInteraction, configuration: UIContextMenuConfiguration, highlightPreviewForItemWithIdentifier identifier: any NSCopying) -> UITargetedPreview? {
-    guard box.window != nil else { return nil }
-    let look = UIPreviewParameters(), edge = min(box.bounds.width, box.bounds.height) < 80 ? 0.0 : -6.0
-    look.backgroundColor = .secondarySystemBackground
-    look.visiblePath = UIBezierPath(roundedRect: box.bounds.insetBy(dx: edge, dy: edge), cornerRadius: max(box.radius, 12))
-    return UITargetedPreview(view: box, parameters: look)
   }
 }
 

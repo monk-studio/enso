@@ -35,7 +35,7 @@ export interface BoxProps extends Common {
 export type TextSize = number | "small" | "medium" | "body" | "large" | "title"
 export interface TextProps extends Common {
   readonly size?: TextSize
-  readonly weight?: "regular" | "semibold" | "bold"
+  readonly weight?: "regular" | "medium" | "semibold" | "bold"
   readonly color?: Value<Color>
   readonly strike?: Value<boolean>
   /** The system's typeface with serifs */
@@ -59,13 +59,18 @@ export interface ButtonProps extends Common {
 export interface InputProps extends Common {
   readonly value: Value<string>
   readonly placeholder?: string
+  /** Of what is typed. Without it, as large as the platform has it */
+  readonly size?: Value<TextSize>
+  readonly weight?: "regular" | "medium" | "semibold" | "bold"
   readonly onInput: Handler<string>
   readonly onSubmit?: Handler<void>
   /** Has the cursor as soon as it appears. As a signal it puts the cursor there or takes it away at any time; then onFocus has to keep the signal up to date */
   readonly focus?: Value<boolean>
   readonly onFocus?: Handler<boolean>
   /** What goes in it. iOS brings the keyboard to match and leaves out capitals and corrections */
-  readonly expects?: "url" | "username" | "search" | "code"
+  readonly expects?: "url" | "username" | "email" | "search" | "code"
+  /** What the key that ends typing says; onSubmit hears it. A Mac's has nothing on it that could change */
+  readonly submit?: "next" | "go" | "search"
 }
 export interface ToggleProps extends Common {
   readonly value: Value<boolean>

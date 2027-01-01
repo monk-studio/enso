@@ -2,7 +2,23 @@
 
 What an app has to change, and what it gets. Before 1.0, a new second number (0.2.0) can ask for changes in an app; a new third one (0.1.1) never does.
 
-## 0.1.2
+## 0.2.0
+
+On iOS, functions an app adds with `extend:` now always run on the main thread, also the ones JS calls while it starts. **To change:** one that JS needs an answer from that early has to say so, with `expose.atOnce("name", block)` instead of `expose("name", block)`, and has to work on any thread, as all of them had to until now. Enso reports one that should have.
+
+Apps for tvOS 26, early: `@monk-studio/enso/tv` has the focus, the remote, covers and pages, and `TvHost` starts them. In tests, `focus` and `remote` do what someone with a remote does, and a node that has the focus says `focused`.
+
+An `input` takes `submit`, what the key that ends typing says ("next", "go", "search"), and `expects: "email"`.
+
+Text takes `weight: "medium"`.
+
+On tvOS, `lift` also takes a number, how many points wider the focus makes something; `scale` says it as a factor, `swells` lets only the background grow, and `dims: false` keeps something that is off at full strength. `virtual` and `viewport` take `fades`, which lets what scrolls fade out at the top and the bottom, and `virtual` takes `top`.
+
+`virtual` takes `spare`: how many rows exist above and below the ones in view.
+
+An `image` with `fit` shows all of it, where it otherwise loses what sticks out of its place. On tvOS, a `cover` with `bleeds` reaches the left and right edges of the screen, `repeats` calls `onMove` again and again while a direction is held, and a `page` takes `titleColor`.
+
+In native apps, `Http` also sends the headers `Shell.dress` (or `Dress.headers` in Swift) has for an address, as images and audio do. Those of the request itself win.
 
 On the web:
 

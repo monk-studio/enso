@@ -6,17 +6,21 @@ test("random sizes: every visible cell exists, none extra, none overlapping or o
   const rnd = random(3)
   for (let k = 0; k < 5000; k++) {
     const width = 200 + rnd(2400), viewport = 100 + rnd(1500), count = rnd(3000)
-    const padding = rnd(40), gap = rnd(30), header = rnd(2) * rnd(400), footer = rnd(100)
+    const padding = rnd(40), gap = rnd(30), header = rnd(2) * rnd(400), footer = rnd(100), spare = rnd(3) ? undefined : rnd(6)
     const extra = 1 + rnd(80)
-    const g = grid(width, count, { minWidth: rnd(4) ? 120 + rnd(200) : undefined, height: () => 30 + extra, gap, padding, header, footer })
+    const g = grid(width, count, { minWidth: rnd(4) ? 120 + rnd(200) : undefined, height: () => 30 + extra, gap, padding, header, footer, spare })
     const y = rnd(Math.max(1, Math.ceil(g.contentHeight - viewport))) - 52
     const [start, end] = g.range(y, viewport)
-    expect(end - start).toBeLessThanOrEqual((Math.ceil(viewport / (g.cellHeight + gap)) + 3) * g.columns)
+    expect(end - start).toBeLessThanOrEqual((Math.ceil(viewport / (g.cellHeight + gap)) + 1 + 2 * (spare ?? 1)) * g.columns)
     // Pick random cells in the visible area; they must be in range
     for (let i = 0; i < Math.min(count, 60); i++) {
       const at = rnd(count), r = g.rect(at)
       if (r.y < y + viewport && r.y + g.cellHeight > y) expect(at >= start && at < end).toBe(true)
     }
+    // So many rows wait on either side, as far as there are any
+    const row = Math.floor((y - padding - header) / g.step)
+    expect(start).toBeLessThanOrEqual(Math.max(0, row - (spare ?? 1)) * g.columns)
+    expect(end).toBeGreaterThanOrEqual(Math.min(count, (row + Math.ceil(viewport / g.step) + (spare ?? 1)) * g.columns))
     for (const at of [start, end - 1]) {
       if (at < 0 || at >= count) continue
       const r = g.rect(at)

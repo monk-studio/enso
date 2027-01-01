@@ -72,7 +72,7 @@ const portable: HostOps = {
       case "color": s.color = color(value); break
       case "opacity": s.opacity = value; break
       case "size": s.fontSize = px(typeof value === "number" ? value : SIZES[value]); break
-      case "weight": s.fontWeight = { regular: "400", semibold: "600", bold: "700" }[value as string]!; break
+      case "weight": s.fontWeight = { regular: "400", medium: "500", semibold: "600", bold: "700" }[value as string]!; break
       case "serif": s.fontFamily = value ? "ui-serif, serif" : ""; break
       case "large": s.padding = value ? "10px 20px" : ""; break
       case "mono": s.fontFamily = value ? "ui-monospace, monospace" : ""; break
@@ -86,7 +86,8 @@ const portable: HostOps = {
       case "label": el.ariaLabel = value; break
       case "symbol": break
       case "placeholder": el.placeholder = value; break
-      case "expects": el.inputMode = { url: "url", search: "search", code: "numeric" }[value as string] ?? "text"; el.autocapitalize = "none"; el.spellcheck = false; if (value === "username") el.autocomplete = "username"; break
+      case "submit": el.enterKeyHint = value as string; break
+      case "expects": el.inputMode = { url: "url", email: "email", search: "search", code: "numeric" }[value as string] ?? "text"; el.autocapitalize = "none"; el.spellcheck = false; if (value === "username" || value === "email") el.autocomplete = "username"; break
       case "value":
         if (el.type === "checkbox") el.checked = value
         else if (el.value !== value) el.value = value

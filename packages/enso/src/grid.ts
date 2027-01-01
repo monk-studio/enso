@@ -6,10 +6,14 @@ export interface GridOptions {
   readonly height: (cellWidth: number) => number
   readonly gap?: number
   readonly padding?: number
+  /** Room above everything; as much as padding unless said otherwise */
+  readonly top?: number
   /** Extra room on the right, beyond padding */
   readonly right?: number
   readonly header?: number
   readonly footer?: number
+  /** How many rows exist above and below the ones in view; 1 unless said otherwise */
+  readonly spare?: number
 }
 export interface Grid {
   readonly count: number
@@ -18,7 +22,7 @@ export interface Grid {
   readonly cellHeight: number
   readonly contentHeight: number
   readonly rect: (index: number) => { readonly x: number; readonly y: number }
-  /** The cells [start, end) that need to exist: those in view and a spare row above and below. Changes only when a whole row is crossed. Without spare, only those in view */
+  /** The cells [start, end) that need to exist: those in view and the spare rows above and below. Changes only when a whole row is crossed. Without spare, only those in view */
   readonly range: (y: number, viewport: number, spare?: boolean) => readonly [start: number, end: number]
   /** Single column: which position y corresponds to. Fractional and possibly out of range; rounding is up to the caller */
   readonly slot: (y: number) => number
@@ -26,14 +30,14 @@ export interface Grid {
 }
 
 export const grid = (width: number, count: number, options: GridOptions): Grid => {
-  const { minWidth, gap = 0, padding = 0, right = 0, header = 0, footer = 0 } = options
+  const { minWidth, gap = 0, padding = 0, right = 0, header = 0, footer = 0, spare: extra = 1 } = options
   const inner = Math.max(0, width - padding * 2 - right)
   const columns = minWidth ? Math.max(1, Math.floor((inner + gap) / (minWidth + gap))) : 1
   const cellWidth = Math.max(0, Math.floor((inner - gap * (columns - 1)) / columns))
   const cellHeight = Math.max(1, Math.ceil(options.height(cellWidth)))
   const rows = Math.ceil(count / columns)
   const step = cellHeight + gap
-  const top = padding + header
+  const top = (options.top ?? padding) + header
   // Pixels left over from rounding are spread over the column gaps, so the right edge always lines up
   const stride = columns > 1 ? (inner - cellWidth) / (columns - 1) : 0
   return {
@@ -45,8 +49,8 @@ export const grid = (width: number, count: number, options: GridOptions): Grid =
       if (width <= 0 || viewport <= 0) return [0, 0]
       const at = (row: number) => Math.min(count, Math.max(0, row) * columns)
       if (!spare) return [at(Math.floor((y - top) / step)), at(Math.ceil((y + viewport - top) / step))]
-      const visible = Math.ceil(viewport / step) + 3
-      const first = Math.max(0, Math.min(rows - visible, Math.floor((y - top) / step) - 1))
+      const visible = Math.ceil(viewport / step) + 1 + 2 * extra
+      const first = Math.max(0, Math.min(rows - visible, Math.floor((y - top) / step) - extra))
       return [first * columns, Math.min(count, (first + visible) * columns)]
     },
   }

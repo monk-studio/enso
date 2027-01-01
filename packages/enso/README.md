@@ -28,6 +28,7 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | `…/kit` | Controls macOS and iOS share: long lists, menus, sliders, sheets, images and more; `custom` plugs in an app's own |
 | `…/mac` | `…/kit`, and what only macOS has: the toolbar, windows, the menu bar, a sidebar, two parts with a line to drag in between, an input of several lines |
 | `…/phone` | `…/kit`, and what only iOS has: tabs, pages, a drawer that stays, cards, the bar above the tabs, alerts |
+| `…/tv` | `…/kit`, and what only tvOS has: the focus, the buttons of the remote, covers, pages, alerts. Early: see below |
 | `…/system` | Interfaces to the system: network, storage, UserDefaults, iCloud's key-value store, files in the app, keychain, database, files, links, sharing, notifications |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
 | `…/faults` | What a report of an unexpected error looks like |
@@ -40,6 +41,8 @@ The web has only the basic controls so far. What is in `…/kit`, `…/mac` and 
 The native side needs macOS 14 or iOS 26. Give a size a name (`size: "small"`) rather than a number and each platform uses its own.
 
 On iOS, text follows the text size chosen in Settings once the app's `screen` has an `onScale`. That tells it how much larger text is now, for whatever has a height of its own, such as the rows of a list.
+
+On tvOS (26 or later, early), whatever has an `onPress` can have the focus, and the system moves it. `onFocus` tells when it comes and goes, `focus` asks for it, and `group` lets it into a part of the screen from anywhere beside it. A box with `onMove` gets the directions itself, for a picture frame or a game; `onExit` and `onPlayPause` are the other two buttons. There are no tabs, drawers, pull to refresh, sharing or clipboard there, and what `system` stores can be emptied by the system while the app is not running. An app starts with `TvHost` in place of `PhoneHost`. `create-enso-app` does not make one yet.
 
 Between the framework and a platform there are only four operations: create, set a property, insert, remove (`HostOps` in `src/render.ts`).
 
@@ -66,7 +69,7 @@ EnsoApp(size: CGSize(width: 480, height: 560)).run()
 
 `edgeToEdge: true` takes the content up to the top of a Mac window, behind its buttons, for one with a `sidebar`; `example/window.ts` is one.
 
-`controls:` and `extend:` add the app's own controls and functions. An app that needs another window, such as one with the system's own sidebar in it, starts a `Bridge` itself, as Finer Mac does.
+`controls:` and `extend:` add the app's own controls and functions. The functions always run on the main thread. JS starts before there is a window, and what it asks of them until then is done once there is one; one that has to answer earlier is exposed with `expose.atOnce`, and works on any thread. An app that needs another window, such as one with the system's own sidebar in it, starts a `Bridge` itself, as Finer Mac does.
 
 Purchases and asking for a rating are not in Enso, so an app that wants them adds them with `extend:`. Whatever an app links to is loaded at every launch, and StoreKit is large: in the simulator it takes 1.4 seconds.
 
@@ -139,6 +142,7 @@ pnpm test:mac
 
 ```bash
 pnpm test:ios
+pnpm test:tv
 ```
 
-The last three run the same scenarios on the real thing: `example/tasks.test.ts` everywhere, `example/web.test.ts` in the Chrome on your computer for what only a browser can tell, `example/phone.test.ts` for tabs, pages and sheets, `example/drawer.test.ts` for a drawer over other content, links and the text size, `example/window.test.ts` for a Mac window with a sidebar. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).
+The last ones run the same scenarios on the real thing: `example/tasks.test.ts` everywhere, `example/web.test.ts` in the Chrome on your computer for what only a browser can tell, `example/phone.test.ts` for tabs, pages and sheets, `example/tv.test.ts` for the focus and the remote of an Apple TV, `example/drawer.test.ts` for a drawer over other content, links and the text size, `example/window.test.ts` for a Mac window with a sidebar. iOS runs in a simulator that `xcode/simulator.sh` makes for this alone; `DEVICE=iPad pnpm test:ios` takes an iPad. They press what a finger would hit, but do not move one: try a new gesture by hand too. `pnpm dev` serves the web version (the task list is at `/tasks.html`).

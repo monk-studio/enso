@@ -102,7 +102,7 @@ export class Shell extends Context.Service<Shell, {
   readonly share: (what: string, from?: string) => void
   /** Reports each address the app is opened with, also the one it was started with. Which addresses are the app's is in its entitlements and Info.plist */
   readonly links: (heard: (url: string) => void) => () => void
-  /** The system fetches images and audio by itself; this tells it which request headers to send for a URL */
+  /** Which request headers to send to a URL: for images and audio, which the system fetches by itself, and in native apps also for Http, where the request's own headers win */
   readonly dress: (headers: (url: string) => Readonly<Record<string, string>>) => void
   /** Calls back when the app leaves the screen on iOS, where it may then be ended without a word: save what is not saved yet. Never on a Mac. Returns how to stop */
   readonly resting: (react: () => void) => () => void

@@ -8,6 +8,7 @@ import { fault, sendFaultsTo } from "./faults.js"
 import { Kit } from "./kit.js"
 import { Mac } from "./mac.js"
 import { Phone } from "./phone.js"
+import { Tv } from "./tv.js"
 import { Host, type HostOps } from "./render.js"
 import { Bundled, Cloud, Database, DatabaseFailure, Defaults, Files, Http, HttpFailure, Network, Notifier, Pictures, type Plain, Secrets, Shell, Storage } from "./system.js"
 
@@ -89,6 +90,7 @@ export const NativeHost = Layer.succeed(Host, nativeOps)
 const KitHost = Layer.merge(NativeHost, Layer.succeed(Kit, nativeOps))
 export const MacHost = Layer.merge(KitHost, Layer.succeed(Mac, nativeOps))
 export const PhoneHost = Layer.merge(KitHost, Layer.succeed(Phone, nativeOps))
+export const TvHost = Layer.merge(KitHost, Layer.succeed(Tv, nativeOps))
 const wait = <A>(start: (done: (value: A) => void) => void) => Effect.callback<A>((resume) => start((value) => resume(Effect.succeed(value))))
 /** Something Swift reports to a single listener, for any number of them. What came while nobody listened goes to the first one */
 const spread = <A>(start: (heard: (value: A) => void) => void) => {

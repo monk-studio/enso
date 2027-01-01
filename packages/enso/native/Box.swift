@@ -15,6 +15,8 @@ func points(_ value: Any) -> CGFloat {
   guard let name = value as? String else { return number(value) }
   #if os(macOS)
   return ["small": 11, "medium": 12, "large": 17, "title": 22][name] ?? defaultFontSize
+  #elseif os(tvOS)
+  return ["small": 23, "medium": 25, "large": 38, "title": 57][name] ?? defaultFontSize
   #else
   return ["small": 13, "medium": 15, "large": 20, "title": 28][name] ?? defaultFontSize
   #endif
@@ -49,16 +51,26 @@ final class Box: Surface, Control {
     self.kind = kind
     flex = Flex(align: kind == .row ? "center" : "stretch")
     super.init(frame: .zero)
-    #if os(iOS)
+    #if !os(macOS)
     flex.menuChanged = { [unowned self] in offers() }
     #endif
   }
   required init?(coder: NSCoder) { fatalError() }
 
+  private func edge(_ color: String?) {
+    #if os(macOS)
+    layer?.borderWidth = color == nil ? 0 : 1 / (window?.backingScaleFactor ?? 2)
+    layer?.borderColor = color.map { platformColor($0).cgColor }
+    #else
+    layer.borderWidth = color == nil ? 0 : 1 / max(1, traitCollection.displayScale)
+    layer.borderColor = color.map { platformColor($0).resolvedColor(with: traitCollection).cgColor }
+    #endif
+  }
   func set(_ key: String, _ value: Any) -> Bool {
     switch key {
     case "background": fill = value as? String
     case "radius": radius = number(value)
+    case "edge": edge(value as? String)
     case "solid": solid = value as? Bool ?? false
     case "transition": flex.transition = value as? String ?? ""
     case "gradient": gradient = (value as? [[String: Any]] ?? []).compactMap { stop in (stop["color"] as? String).map { (Double(number(stop["at"] ?? 0)), $0) } }
@@ -72,6 +84,19 @@ final class Box: Surface, Control {
     case "selected": chosen = value as? Bool ?? false; flex.selectable = true
     case "enabled": gated = true; off = value as? Bool == false; dim()
     case "grip": grip = value as? Bool ?? false
+    #if os(tvOS)
+    case "lift":
+      // 0 is a number here, not false
+      let more = value as? NSNumber, plain = more.map { CFGetTypeID($0) == CFBooleanGetTypeID() } ?? false
+      lifts = plain ? more!.boolValue : true
+      rise = plain ? nil : more.map { CGFloat($0.doubleValue) }
+    case "swells": swells = Padding(value); raise()
+    case "dims": dims = value as? Bool ?? true; dim()
+    case "scale": scaled(to: number(value))
+    case "group": group = value as? Bool == true ? group ?? Group(self) : nil
+    case "keepsExit": keepsExit = value as? Bool ?? true
+    case "repeats": repeats = value as? Bool ?? false
+    #endif
     #endif
     default: return false
     }
@@ -83,7 +108,7 @@ final class Box: Surface, Control {
   private(set) var off = false
   /// Sometimes clickable, sometimes not
   private(set) var gated = false
-  #if os(iOS)
+  #if !os(macOS)
   /// The chosen one among several
   private(set) var chosen = false
   /// Rows are picked up here to move them
@@ -92,14 +117,36 @@ final class Box: Surface, Control {
   var pressed = false { didSet { if pressed != oldValue { dim(animated: !pressed) } } }
   /// How opaque it is when nothing is going on
   var base: CGFloat = 1 { didSet { dim() } }
+  #if os(iOS)
   private(set) var swipe: Swipe?
+  #endif
   private var held: Held?
   /// JS gave it a menu or a swipe, or took it away
   private func offers() {
     if held == nil, flex.menu != nil { held = Held(self) }
     held?.update()
+    #if os(iOS)
     if swipe == nil, flex.swipe != nil { swipe = Swipe(self) }
+    #endif
   }
+  #endif
+  #if os(tvOS)
+  /// Rises when the focus is on it
+  private(set) var lifts = true
+  /// How much wider, or taller if it is taller than wide, it gets then
+  private(set) var rise: CGFloat?
+  var size: CGFloat = 1
+  var lifted = false
+  private(set) var swells: Padding?, dims = true
+  /// What in it had the focus last
+  weak var recent: UIView?
+  /// The focus finds its way into it from anywhere beside it
+  private(set) var group: Group?
+  /// It keeps the Menu button for itself
+  private(set) var keepsExit = true
+  /// Holding a direction goes on and on
+  private(set) var repeats = false
+  private(set) lazy var remote = Remote(self)
   #endif
   /// What activating it does: by one click, or by two. Screen readers and the keyboard make no difference between them, and neither does a finger
   var act: ((Any) -> Void)? { off ? nil : flex.handlers["onPress"] ?? flex.handlers["onDoublePress"] }
@@ -407,7 +454,7 @@ func settle(_ view: Control) {
     scroll.tile() // let the system work out the room for scroll bars and the toolbar first
     let width = scroll.contentSize.width
     #else
-    let width = scroll.bounds.width
+    let width = scroll.room
     #endif
     // A fixed height belongs to the scroller; the content inside keeps its own height
     scroll.fit(CGSize(width: width, height: ceil(tall(scroll.content, width))))
@@ -476,6 +523,9 @@ final class Root: Surface {
     defer { Root.arranging = false }
     #if os(macOS)
     trackSoon()
+    #endif
+    #if os(tvOS)
+    defer { Focus.soon() }
     #endif
     for _ in 0..<4 {
       again = false

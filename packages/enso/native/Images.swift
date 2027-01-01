@@ -195,7 +195,7 @@ private func sampleMovie() -> Data {
 
 final class Picture: PView, Lettered {
   let flex = Flex()
-  private var source = "", fallback = "", size: CGFloat = 13, weight = PFont.Weight.medium, color = "label", radius: CGFloat = 0, blur = false, animated = false
+  private var source = "", fallback = "", size: CGFloat = 13, weight = PFont.Weight.medium, color = "label", radius: CGFloat = 0, blur = false, fit = false, animated = false
   private var wanted = ""
   /// The source that could not be fetched: the icon in its place stays until another image is set
   private var missing = ""
@@ -232,7 +232,7 @@ final class Picture: PView, Lettered {
     #if os(macOS)
     NSColor.quaternarySystemFill.cgColor
     #else
-    UIColor.quaternarySystemFill.resolvedColor(with: traitCollection).cgColor
+    blankColor.resolvedColor(with: traitCollection).cgColor
     #endif
   }
   private var empty = false
@@ -246,6 +246,7 @@ final class Picture: PView, Lettered {
     case "color": color = value as? String ?? "label"
     case "radius": radius = number(value); paper.cornerRadius = radius; paper.cornerCurve = .continuous
     case "blur": blur = value as? Bool ?? false
+    case "fit": fit = value as? Bool ?? false; paper.contentsGravity = fit ? .resizeAspect : .resizeAspectFill
     case "animated": animated = value as? Bool ?? false
     default: return false
     }
@@ -313,7 +314,7 @@ final class Picture: PView, Lettered {
     CATransaction.begin()
     CATransaction.setDisableActions(true)
     paper.contents = image
-    empty = image == nil && !plain
+    empty = image == nil && !plain && !fit // how much of its place it will take is not known yet
     paper.backgroundColor = empty ? blank : nil
     CATransaction.commit()
     shown = from
