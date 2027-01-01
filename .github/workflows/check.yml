@@ -1,9 +1,8 @@
+# Takes a quarter of an hour, so it runs only for a release (release.yml), or when someone starts it: gh workflow run check.yml
 name: Check
 on:
-  push:
-    branches: [main]
-  pull_request:
   workflow_call:
+  workflow_dispatch:
 permissions:
   contents: read
 jobs:
