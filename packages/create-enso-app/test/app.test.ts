@@ -11,7 +11,7 @@ import { afterAll, beforeAll, expect, test } from "vitest"
 const name = "千年 App", root = mkdtempSync(join(tmpdir(), "create-enso-app-")), app = join(root, "new-app")
 const fine = { code: 0, said: expect.any(String) }
 const run = async (command: string, args: string[], cwd = app, env = process.env) => {
-  const child = spawn(command, args, { cwd, env, stdio: ["ignore", "pipe", "pipe"] })
+  const child = spawn(command, args, { cwd, env: { ...env, NO_COLOR: "1" }, stdio: ["ignore", "pipe", "pipe"] })
   const ended = new Promise<number | null>((done) => child.once("close", done))
   const [out, err] = await Promise.all([text(child.stdout), text(child.stderr)])
   return { code: await ended, said: (out + err).slice(-6000) }
