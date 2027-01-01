@@ -2,7 +2,43 @@
 
 The same app five times: 10,000 songs, one row each, made with UIKit, SwiftUI, Enso and React Native (once with `FlatList`, once with FlashList). They look the same, and the same code measures all of them from the inside ([`shared/Probe.swift`](shared/Probe.swift)).
 
-Measured on 1 January 2027 in the simulator (iPhone 18 Pro, iOS 27.0) on an M1 Max. Medians of 12 launches and 5 scrolling runs, taken in turns; lower is better.
+Measured on 1 January 2027. Medians of 12 launches and 5 scrolling runs, taken in turns; lower is better.
+
+## On an iPhone
+
+iPhone 17 Pro, iOS 27.3.1, 120 frames a second.
+
+| | UIKit | SwiftUI | **Enso** | RN FlatList | RN FlashList |
+| --- | --- | --- | --- | --- | --- |
+| **Scrolling**, 3,000 points a second | | | | | |
+| Main thread per frame, mean | 1.06 ms | 3.00 ms | **1.00 ms** | 2.80 ms | 1.08 ms |
+| 95th percentile | 2.25 ms | 7.86 ms | **2.20 ms** | 6.65 ms | 1.73 ms |
+| The same kept on a fast core, mean | 0.13 ms | 0.49 ms | **0.11 ms** | 0.56 ms | 0.29 ms |
+| 95th percentile | 0.27 ms | 1.18 ms | **0.25 ms** | 1.42 ms | 0.41 ms |
+| CPU, all threads | 13% | 36% | **13%** | 52% | 45% |
+| Missed frames, of 360 | 0 | 0 | **0** | 31 | 0 |
+| **Scrolling**, 10,000 points a second | | | | | |
+| Main thread per frame, mean | 2.20 ms | 4.60 ms | **1.98 ms** | 3.05 ms | 1.86 ms |
+| 95th percentile | 3.23 ms | 8.35 ms | **2.90 ms** | 11.72 ms | 2.37 ms |
+| The same kept on a fast core, mean | 0.25 ms | 1.50 ms | **0.23 ms** | 1.52 ms | 0.52 ms |
+| 95th percentile | 0.37 ms | 2.45 ms | **0.32 ms** | 8.54 ms | 0.63 ms |
+| CPU, all threads | 27% | 55% | **25%** | 45% | 62% |
+| Missed frames, of 360 | 0 | 0 | **0** | 58 | 0 |
+| **Memory** | | | | | |
+| On the first screen | 16 MB | 18 MB | **22 MB** | 54 MB | 27 MB |
+| After scrolling | 19 MB | 20 MB | **21 MB** | 113 MB | 53 MB |
+| **Launch**, the app's own part | 59 ms | 81 ms | **69 ms** | 70 ms | 84 ms |
+
+- FlatList misses frames, at the higher speed one in six. The others miss one now and then, or none.
+- Enso needs about as much CPU as UIKit written by hand, and less than half of what SwiftUI needs. Against the React Native lists it is about a quarter at the lower speed, and 40 to 55% at the higher.
+- **FlashList still has the better slow frames:** left to the system, its 95th percentile is lower than Enso's, and their means are about the same. Kept on a fast core, Enso's main thread needs less than half of FlashList's time.
+- Enso launches as fast as FlatList and ahead of FlashList and SwiftUI. UIKit by hand is 9 ms ahead of Enso.
+- After scrolling, Enso, UIKit and SwiftUI take about the same memory; on the first screen Enso takes 3 to 6 MB more.
+- The iPhone stayed cool (`thermalState` nominal) in all runs, and nobody showed an empty row.
+
+## In the simulator
+
+iPhone 18 Pro, iOS 27.0, on an M1 Max, 60 frames a second.
 
 | | UIKit | SwiftUI | **Enso** | RN FlatList | RN FlashList |
 | --- | --- | --- | --- | --- | --- |
@@ -31,10 +67,10 @@ Measured on 1 January 2027 in the simulator (iPhone 18 Pro, iOS 27.0) on an M1 M
 
 ## What to know about these numbers
 
-- **It is a simulator.** It compares the five with each other; it does not say how fast they are on an iPhone. The screen there runs at 60 Hz, not 120.
-- **The main thread is measured twice.** The M1 Max has fast and slow cores, and an app with little to do is often put on a slow one, so its times say as much about the core as about the app. For the first pair of rows, every app gets one more thread that only counts ([`shared/busy.c`](shared/busy.c)), which keeps it on the fast cores. The second pair, and everything else in the table, is without it. Which of the two an iPhone comes closer to has not been measured.
+- **The simulator runs on a Mac.** It compares the five with each other; for how fast they are, see the iPhone. At 120 Hz most frames bring no new row, so the median says little there, and the table has the mean.
+- **The main thread is measured twice.** An M1 Max and an iPhone have fast and slow cores, and an app with little to do is often put on a slow one, so its times say as much about the core as about the app: on the iPhone, the same work takes Enso about nine times as long there. For the rows on a fast core, every app gets one more thread that only counts ([`shared/busy.c`](shared/busy.c)), which keeps it there. Everything else in the tables is without it, as the system does it for any app.
 - **JIT is off for Enso** (`JSC_useJIT=0`). In the simulator JavaScriptCore would have one, on an iPhone it does not. React Native's Hermes has none anywhere.
-- **Launch leaves out the time the system takes to load the app** (`load ms` in the output): between 250 and 300 ms for all of them. An app that links StoreKit takes 1.4 s longer to load in the simulator, and 3 ms longer on the Mac; on an iPhone it has not been measured.
+- **Launch leaves out the time the system takes to load the app** (`load ms` in the output): on the iPhone 8 to 9 ms, and 12 for React Native; in the simulator between 250 and 300 for all of them. An app that links StoreKit takes 1.4 s longer to load in the simulator, and 3 ms longer on the Mac; on an iPhone it has not been measured.
 - Enso builds only the rows that show before the first screen, and the spare ones above and below right after it. `FlatList` is told to begin with 14 rows, which fill the screen.
 - An app is launched when its rows can be seen in the pixels, not when they are in their places: `FlatList` has them there some 15 ms earlier.
 - The probe moves the list by itself, so many points per frame, after telling it that a finger took hold. Flinging it by hand is not the same.
@@ -50,4 +86,14 @@ React Native 0.89.1, FlashList 2.3.3, Enso 0.1.0, Xcode 27.2, all optimized buil
 
 ```bash
 DEVICE=<a booted simulator's ID> node run.mjs
+```
+
+On an iPhone that is connected, unlocked and in Developer Mode, after `build.sh`:
+
+```bash
+PROFILE=<a development profile for com.monk-studio.bench.* or *> ./phone.sh
+```
+
+```bash
+PHONE=<the iPhone's ID> node run.mjs
 ```

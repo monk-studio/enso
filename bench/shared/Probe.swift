@@ -52,6 +52,7 @@ final class Probe: NSObject {
       }
       // Let it finish whatever it puts off until after the first screen
       DispatchQueue.main.asyncAfter(deadline: .now() + idle) { [self] in
+        UIApplication.shared.isIdleTimerDisabled = true // an iPhone would turn its screen off
         result["memory_mb"] = Probe.memory().now
         next()
       }
@@ -168,8 +169,16 @@ final class Probe: NSObject {
     result["memory_after_mb"] = memory.now
     result["memory_peak_mb"] = memory.peak
     result["scrolls"] = scrolls
+    // What would make an iPhone slower, or its texts more work
+    result["heat"] = ProcessInfo.processInfo.thermalState.rawValue
+    result["saving_power"] = ProcessInfo.processInfo.isLowPowerModeEnabled
+    if let looked = dlsym(dlopen("/usr/lib/libAccessibility.dylib", RTLD_LAZY), "_AXSApplicationAccessibilityEnabled") {
+      result["accessibility"] = unsafeBitCast(looked, to: (@convention(c) () -> UInt8).self)() != 0
+    }
     let json = String(decoding: try! JSONSerialization.data(withJSONObject: result, options: .sortedKeys), as: UTF8.self)
     try! json.write(toFile: NSHomeDirectory() + "/Documents/bench.json", atomically: true, encoding: .utf8)
+    // From an iPhone, this is how the result gets to the Mac
+    if ProcessInfo.processInfo.environment["BENCH_PRINT"] != nil { print("BENCH \(json)"); exit(0) }
   }
 
   // ---- What the system knows ----

@@ -18,6 +18,7 @@ make() { # name, sources...
 <key>CFBundleVersion</key><string>1</string>
 <key>CFBundleShortVersionString</key><string>1.0</string>
 <key>UILaunchScreen</key><dict/>
+<key>UIUserInterfaceStyle</key><string>Light</string>
 <key>UIDeviceFamily</key><array><integer>1</integer></array>
 <key>CADisableMinimumFrameDurationOnPhone</key><true/>
 <key>UIApplicationSceneManifest</key><dict><key>UIApplicationSupportsMultipleScenes</key><false/></dict>
@@ -37,7 +38,7 @@ for name in ${@:-uikit swiftui enso rn}; do
       rm -rf build/rn.app; cp -R build/rn/Release-iphonesimulator/BenchRN.app build/rn.app
       echo build/rn.app; continue ;;
     enso)
-      (cd enso && { [ -d node_modules ] || pnpm install --silent; } && node_modules/.bin/vite build --logLevel warn)
+      (cd enso && CI=true pnpm install --silent --frozen-lockfile && node_modules/.bin/vite build --logLevel warn)
       make enso ../packages/enso/native/*.swift enso/main.swift
       cp build/js/app.js build/enso.app/ ;;
     *) make "$name" shared/Songs.swift "$name/main.swift" ;;
