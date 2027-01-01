@@ -32,7 +32,7 @@ class SceneDelegate: RCTDefaultReactNativeFactoryDelegate, UIWindowSceneDelegate
     reactNativeFactory?.startReactNative(
       withModuleName: "BenchRN",
       in: window,
-      initialProperties: ["list": ProcessInfo.processInfo.environment["BENCH_LIST"] ?? "flat"],
+      initialProperties: nil,
       connectionOptions: connectionOptions
     )
 

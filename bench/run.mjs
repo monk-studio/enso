@@ -6,7 +6,7 @@ import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs"
 import { setTimeout as sleep } from "node:timers/promises"
 
 const device = process.env.DEVICE, phone = process.env.PHONE, out = phone ? "build/phone" : "build", [launches, scrolls] = [process.argv[2] ?? 12, process.argv[3] ?? 5].map(Number)
-const all = ["uikit", "swiftui", "enso", "rn-flat", "rn-flash"], versions = process.argv.length > 4 ? process.argv.slice(4) : all, runs = Object.fromEntries(versions.map((v) => [v, { launch: [], scroll: [], fast: [] }]))
+const all = ["uikit", "swiftui", "enso", "rn"], versions = process.argv.length > 4 ? process.argv.slice(4) : all, runs = Object.fromEntries(versions.map((v) => [v, { launch: [], scroll: [], fast: [] }]))
 const simctl = (...args) => sh("xcrun", ["simctl", ...args], { encoding: "utf8", stdio: ["ignore", "pipe", "ignore"], env })
 // On an iPhone, JavaScriptCore has no JIT; in the simulator it would
 const env = { ...process.env, SIMCTL_CHILD_JSC_useJIT: "0" }
@@ -14,8 +14,8 @@ const devicectl = (...args) => sh("xcrun", ["devicectl", "device", ...args], { e
 
 /** With busy, it runs on the fast cores all the time (see shared/busy.c); that is for the main thread's times, and its CPU says nothing */
 const run = async (version, speeds, idle, busy) => {
-  const [app, list] = version.split("-"), id = `com.monk-studio.bench.${app}`
-  const wishes = { BENCH_LIST: list ?? "", BENCH_SPEEDS: speeds, BENCH_SECONDS: "3", BENCH_IDLE: String(idle) }
+  const id = `com.monk-studio.bench.${version}`
+  const wishes = { BENCH_SPEEDS: speeds, BENCH_SECONDS: "3", BENCH_IDLE: String(idle) }
   if (phone) {
     // It prints the result and ends by itself. The text size is the usual one, whatever the phone is set to
     const more = busy ? { DYLD_INSERT_LIBRARIES: "@executable_path/Frameworks/busy.dylib" } : {}
@@ -42,8 +42,8 @@ const run = async (version, speeds, idle, busy) => {
 // Tools that look into apps switch this on in the simulator, and then every text is drawn with notes for them. On a phone it is off
 const looking = !phone && (() => { try { return simctl("spawn", device, "defaults", "read", "com.apple.Accessibility", "ApplicationAccessibilityEnabled").trim() === "1" } catch { return false } })()
 if (looking) throw new Error("accessibility is on in this simulator; turn it off: xcrun simctl spawn $DEVICE defaults write com.apple.Accessibility ApplicationAccessibilityEnabled -bool false")
-for (const app of new Set(versions.map((v) => v.split("-")[0]))) {
-  const path = new URL(`${out}/${app}.app`, import.meta.url).pathname
+for (const v of versions) {
+  const path = new URL(`${out}/${v}.app`, import.meta.url).pathname
   if (phone) devicectl("install", "app", "--device", phone, path); else simctl("install", device, path)
 }
 for (const v of versions) await run(v, "", 0.2) // the first launch after installing is slower, and does not count

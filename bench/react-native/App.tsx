@@ -1,4 +1,3 @@
-import { FlashList } from '@shopify/flash-list';
 import { memo } from 'react';
 import { FlatList, PlatformColor, StyleSheet, Text, View } from 'react-native';
 import { songs, type Song } from '../shared/songs';
@@ -22,13 +21,9 @@ const renderItem = ({ item }: { item: Song }) => <Row song={item} />;
 const keyExtractor = (song: Song) => String(song.id);
 const getItemLayout = (_: unknown, index: number) => ({ length: 64, offset: 64 * index, index });
 
-// What each list's own documentation recommends for rows that are all equally high
-export default function App({ list }: { list?: string }) {
-  return list === 'flash' ? (
-    <FlashList data={all} renderItem={renderItem} keyExtractor={keyExtractor} contentInsetAdjustmentBehavior="automatic" />
-  ) : (
-    <FlatList data={all} renderItem={renderItem} keyExtractor={keyExtractor} getItemLayout={getItemLayout} initialNumToRender={14} contentInsetAdjustmentBehavior="automatic" />
-  );
+// What its documentation recommends for rows that are all equally high
+export default function App() {
+  return <FlatList data={all} renderItem={renderItem} keyExtractor={keyExtractor} getItemLayout={getItemLayout} initialNumToRender={14} contentInsetAdjustmentBehavior="automatic" />;
 }
 
 const styles = StyleSheet.create({
