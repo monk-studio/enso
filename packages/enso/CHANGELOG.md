@@ -2,6 +2,12 @@
 
 What an app has to change, and what it gets. Before 1.0, a new second number (0.2.0) can ask for changes in an app; a new third one (0.1.1) never does.
 
+## Unreleased
+
+On iOS, `tabs` that open on another tab than the first now stay there. UIKit picked the first one by itself, and `onSelect` was told so.
+
+On iOS, a sheet that closes while the keyboard is up no longer crashes the app.
+
 ## 0.2.2
 
 Images kept on the device now take up at most 1 GB. Above that, the ones not seen for longest are deleted first.

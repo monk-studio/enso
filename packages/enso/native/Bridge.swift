@@ -9,6 +9,9 @@ import UIKit
 #endif
 
 /// Which request headers to send to an address, for images and audio, which the system fetches by itself, and for the requests JS makes. Main thread only
+#if DRIVER
+@_silgen_name("JSSynchronousGarbageCollectForDebugging") private func collectGarbage(_ context: JSContextRef)
+#endif
 enum Dress { static var headers: (String) -> [String: String] = { _ in [:] } }
 
 /// JS handed over something of another type than agreed. That one property is skipped and reported
@@ -51,7 +54,14 @@ final class Bridge {
   /// The same, for bars at the top, which can hold one too
   private(set) static var controls: [String: () -> Control] = [:]
 
+  #if DRIVER
+  init() { Faults.start(); Bridge.running = self }
+  private static weak var running: Bridge?
+  /// JS gives back all it no longer needs, now and not when it gets to it
+  static func collect() { if let context = running?.context { collectGarbage(context.jsGlobalContextRef) } }
+  #else
   init() { Faults.start() }
+  #endif
 
   private typealias Named = (name: String, block: Any)
   /// extend: lets the app add a few functions of its own for JS

@@ -1,6 +1,6 @@
 // Everything iOS adds, in one small app: tabs, pages, a mini player, sheets, a question, and lists that pull, swipe and reorder.
 
-import { each, row, signal, spacer, text, toggle, when } from "@monk-studio/enso"
+import { button, each, input, row, signal, spacer, text, toggle, when } from "@monk-studio/enso"
 import { accessory, alert, bar, iconButton, image, line, page, pane, panel, screen, slider, stack, tab, tabs, rowsOf, virtual } from "@monk-studio/enso/phone"
 
 interface Place { readonly key: number; readonly name: string }
@@ -9,8 +9,8 @@ export const phoneDemo = (count = 10_000) => {
   const places = signal<ReadonlyArray<Place>>(Array.from({ length: count }, (_, key) => ({ key, name: `Place ${key + 1}` })))
   const plan = signal<ReadonlyArray<Place>>(Array.from({ length: 12 }, (_, key) => ({ key, name: `Stop ${key + 1}` })))
   const on = signal("places"), open = signal<ReadonlyArray<number>>([]), playing = signal<string | undefined>(undefined)
-  const sheet = signal<"player" | "about" | undefined>(undefined), asking = signal<number | undefined>(undefined)
-  const loading = signal(false), at = signal(30), starred = signal(false), loud = signal(false), wide = signal(false)
+  const sheet = signal<"player" | "about" | "settings" | undefined>(undefined), asking = signal<number | undefined>(undefined)
+  const part = signal("sound"), loading = signal(false), at = signal(30), starred = signal(false), loud = signal(false), wide = signal(false), note = signal("")
   const saved = signal(plan())
   const nameOf = (key: number) => places().find((p) => p.key === key)?.name ?? ""
   const drop = (key: number) => { places.set(places().filter((p) => p.key !== key)); open.set(open().filter((k) => k !== key)) }
@@ -55,7 +55,7 @@ export const phoneDemo = (count = 10_000) => {
     tabs({ id: "tabs", selected: on, onSelect: (id) => on.set(id) },
       tab({ id: "places", title: "Places", symbol: "map" },
         stack({ onBack: (left) => open.set(open().slice(0, left - 1)) },
-          page({ id: "places-page", title: "Places", leading: [{ id: "about", symbol: "info.circle", label: "About", onPress: () => sheet.set("about") }] }, list),
+          page({ id: "places-page", title: "Places", leading: [{ id: "about", symbol: "info.circle", label: "About", onPress: () => sheet.set("about") }, { id: "settings", symbol: "gearshape", label: "Settings", onPress: () => sheet.set("settings") }] }, list),
           each(() => open().map((key, i) => ({ key, i })), ({ key, i }) => `${i} ${key}`, (one) => detail(one().key, one().i + 1)))),
       tab({ id: "plan", title: "Plan", symbol: "list.bullet" }, stack({ onBack: () => {} },
         page({ title: "Plan", actions: () => [{ id: "save", symbol: "checkmark", label: "Save", main: true, enabled: plan() !== saved(), onPress: () => saved.set(plan()) }] }, moving))),
@@ -74,12 +74,19 @@ export const phoneDemo = (count = 10_000) => {
           text({ size: 24, weight: "bold", id: "player-title" }, () => playing() ?? ""),
           slider({ id: "seek", label: "Position", look: "bar", height: 20, value: at, max: 180, onChange: (v) => at.set(v) }),
           row({ gap: 24 }, text({ id: "time" }, () => `${Math.round(at())} s`), spacer())))),
+    // Opens on the tab it was closed on, which is not the first one to begin with
+    when(() => sheet() === "settings", () =>
+      pane({ kind: "tall", id: "settings-sheet", title: "Settings", bare: true, onClose: () => sheet.set(undefined) },
+        tabs({ id: "parts", selected: part, onSelect: (id) => part.set(id) }, ...["general", "sound"].map((id) =>
+          tab({ id, title: id === "general" ? "General" : "Sound", symbol: id === "general" ? "gearshape" : "speaker.wave.2" }, stack({ onBack: () => {} },
+            page({ title: id === "general" ? "General" : "Sound" }, panel({ belowToolbar: true, padding: 20 }, text({ id: `${id}-text` }, `All about ${id}`))))))))),
     when(() => sheet() === "about", () =>
       pane({ kind: "sheet", id: "about-sheet", title: "About", onClose: () => sheet.set(undefined) },
         panel({ padding: 20, gap: 14 },
           text({}, "Every list, bar and sheet here is the system's own."),
           row({ gap: 12 }, text({ grow: 1 }, "Starred"), toggle({ id: "starred", label: "Starred", value: starred, onChange: (v) => starred.set(v) })),
           row({ gap: 12 }, text({ grow: 1 }, "Loud"), toggle({ id: "loud", label: "Loud", enabled: starred, value: loud, onChange: (v) => loud.set(v) })),
+          row({ gap: 12 }, input({ id: "note", grow: 1, placeholder: "A note", value: note, onInput: (v) => note.set(v) }), button({ id: "note-done", onPress: () => sheet.set(undefined) }, "Done")),
           text({ id: "room", color: "secondary" }, () => (wide() ? "There is room for a sidebar" : "One thing at a time"))))),
     when(() => asking() !== undefined, () => {
       const key = asking()!
