@@ -2,7 +2,7 @@
 
 What an app has to change, and what it gets. Before 1.0, a new second number (0.2.0) can ask for changes in an app; a new third one (0.1.1) never does.
 
-## Unreleased
+## 0.2.3
 
 On iOS, `tabs` that open on another tab than the first now stay there. UIKit picked the first one by itself, and `onSelect` was told so.
 
