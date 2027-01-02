@@ -39,7 +39,8 @@ const look = (): Node => {
 
 /** built: the folder of pages. What they store stays until the browser closes, as if it were one person's */
 export const openBrowser = async (built: string) => {
-  const chrome = await chromium.launch({ channel: "chrome" })
+  // Its first start on a computer that has just been set up, such as GitHub's, can take more than ten seconds
+  const chrome = await chromium.launch({ channel: "chrome", timeout: Number(process.env.TEST_TIMEOUT ?? 60_000) })
   const context = await chrome.newContext({ viewport: { width: 880, height: 700 } })
   context.setDefaultTimeout(8000)
   // There is no server: the page gets its files from here, and nothing else
