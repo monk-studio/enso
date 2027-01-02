@@ -100,6 +100,27 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await ui.close()
   })
 
+  test("tabs open on the one that is selected, first or not, and say nothing by themselves", async () => {
+    const ui = await start()
+    const open = async (shown: string, hidden: string) => {
+      await ui.press("settings")
+      const tree = await until(ui, shown, (t) => !!findNode(t, `${shown}-text`))
+      expect(findNode(tree, `${hidden}-text`)).toBeUndefined()
+      await clean(ui)
+    }
+    const close = async () => { await ui.dismiss(); await until(ui, "no settings", (t) => !findNode(t, "settings-sheet")) }
+    await until(ui, "the list", (t) => !!findNode(t, "place-0"))
+    await open("sound", "general")
+    await close()
+    await open("sound", "general")
+    await ui.press("general")
+    await until(ui, "the other one", (t) => !!findNode(t, "general-text") && !findNode(t, "sound-text"))
+    await close()
+    await open("general", "sound")
+    await close()
+    await ui.close()
+  })
+
   test("rows are picked up by the handle and land where they are let go", async () => {
     const ui = await start()
     await ui.press("plan")

@@ -192,8 +192,13 @@ final class Tabs: UIView, Edged, Keeper, UITabBarControllerDelegate {
   var current: Tab? { tabs.first { $0.flex.id == selected } }
   var accessory: Accessory? { kept.lazy.compactMap { $0 as? Accessory }.first { $0.flex.visible } }
 
+  /// UIKit picks the first tab whenever it is given new ones, and says so as if a finger had done it
+  private var catchingUp = false
+
   private func catchUp() {
     guard window != nil else { return }
+    catchingUp = true
+    defer { catchingUp = false }
     let next = tabs.map { "\($0.group)/\($0.flex.id ?? "")" }.joined(separator: " ")
     if next != shape {
       shape = next
@@ -223,7 +228,7 @@ final class Tabs: UIView, Edged, Keeper, UITabBarControllerDelegate {
     return true
   }
   func tabBarController(_ controller: UITabBarController, didSelectTab tab: UITab, previousTab: UITab?) {
-    guard let picked = tabs.first(where: { $0.item === tab }), picked !== current else { return }
+    guard !catchingUp, let picked = tabs.first(where: { $0.item === tab }), picked !== current else { return }
     pick(picked)
   }
   /// JS decides what is on screen: if it changes nothing, the old one comes back
