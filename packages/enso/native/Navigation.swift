@@ -433,6 +433,9 @@ enum Covers {
     } // a drawer belongs to the screen, and is there with it
     let done = { busy = false; catchUp() }
     if shown.count > same {
+      #if DRIVER
+      Bridge.collect() // JS may give back what it closed before it is gone from the screen, or after; tests always have the former
+      #endif
       let under = shown[same].controller.presentingViewController, animated = moves(shown[same])
       shown.removeLast(shown.count - same)
       guard let under else { return catchUp() }
@@ -455,19 +458,20 @@ enum Covers {
 final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelegate {
   let content = Box(.column)
   var flex: Flex { content.flex }
-  private(set) var kind = "sheet", title = "", bare = false, stays = false, bleeds = false
+  private(set) var kind = "sheet", title = "", bare = false, stays = false
   /// The content is drawn there; this view itself stays where JS put it and shows nothing
+  /// On its way out it outlives the pane: the system moves it away after JS let go of it, and lays it out again when the keyboard goes too
   private final class Inside: UIView, Wrapper {
-    unowned let pane: Pane
-    var content: Box { pane.content }
-    var edged: Bool { pane.bleeds }
-    var flex: Flex { pane.content.flex }
-    init(_ pane: Pane) { self.pane = pane; super.init(frame: .zero); addSubview(pane.content) }
+    let content: Box
+    var edged = false
+    var flex: Flex { content.flex }
+    init(_ content: Box) { self.content = content; super.init(frame: .zero); addSubview(content) }
     required init?(coder: NSCoder) { fatalError() }
     func set(_ key: String, _ value: Any) -> Bool { false }
     func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }
   }
-  private lazy var holder = Holder(Inside(self), safe: kind == "sheet")
+  private lazy var inside = Inside(content)
+  private lazy var holder = Holder(inside, safe: kind == "sheet")
   #if os(tvOS)
   private(set) lazy var controller: UIViewController = {
     holder.modalPresentationStyle = .overFullScreen
@@ -482,7 +486,7 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     let controller: UIViewController
     if bare { controller = holder } else {
       controller = UINavigationController(rootViewController: holder)
-      if !stays { holder.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [unowned self] _ in asked() }) }
+      if !stays { holder.navigationItem.rightBarButtonItem = UIBarButtonItem(systemItem: .close, primaryAction: UIAction { [weak self] _ in self?.asked() }) }
     }
     holder.title = title
     controller.modalPresentationStyle = kind == "cover" ? .overFullScreen : .formSheet
@@ -491,8 +495,9 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     if let sheet = controller.sheetPresentationController {
       sheet.prefersGrabberVisible = bare
       if kind == "sheet" {
-        sheet.detents = [.custom { [unowned self] _ in height }]
-        holder.root.fit = { [unowned self, unowned sheet] in
+        sheet.detents = [.custom { [tall] _ in tall.now }]
+        holder.root.fit = { [weak self, weak controller, weak sheet] in
+          guard let self, let controller, let sheet else { return }
           let next = wantedHeight()
           if abs(next - height) < 0.5 { return }
           height = next
@@ -506,7 +511,9 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     return controller
   }()
   /// As tall as the content, plus the title above it
-  private var height: CGFloat = 0
+  private var height: CGFloat { get { tall.now } set { tall.now = newValue } }
+  private final class Tall { var now: CGFloat = 0 }
+  private let tall = Tall()
   private func wantedHeight() -> CGFloat {
     let width = holder.viewIfLoaded?.window == nil ? min(flex.width ?? 400, window?.bounds.width ?? 400) : holder.root.bounds.width
     let content = flex.height ?? ceil(content.natural(width).height)
@@ -521,7 +528,7 @@ final class Pane: UIView, Cover, Wrapper, UIAdaptivePresentationControllerDelega
     case "kind": kind = value as? String ?? "sheet"
     case "title": title = value as? String ?? ""; if window != nil { holder.title = title }
     case "bare": bare = value as? Bool ?? false
-    case "bleeds": bleeds = value as? Bool ?? false
+    case "bleeds": inside.edged = value as? Bool ?? false
     case "stays": stays = value as? Bool ?? false; if window != nil { controller.isModalInPresentation = stays }
     default: return content.set(key, value)
     }
@@ -545,10 +552,10 @@ final class Drawer: UIView, Cover, Wrapper, UISheetPresentationControllerDelegat
   var flex: Flex { content.flex }
   /// The content is drawn there; this view itself stays where JS put it and shows nothing
   final class Inside: UIView, Edged, Wrapper {
-    unowned let drawer: Drawer
-    var content: Box { drawer.content }
-    var flex: Flex { drawer.content.flex }
-    init(_ drawer: Drawer) { self.drawer = drawer; super.init(frame: .zero); addSubview(drawer.content) }
+    private(set) weak var drawer: Drawer?
+    let content: Box
+    var flex: Flex { content.flex }
+    init(_ drawer: Drawer) { self.drawer = drawer; content = drawer.content; super.init(frame: .zero); addSubview(content) }
     required init?(coder: NSCoder) { fatalError() }
     func set(_ key: String, _ value: Any) -> Bool { false }
     func natural(_ maxWidth: CGFloat) -> CGSize { content.natural(maxWidth) }

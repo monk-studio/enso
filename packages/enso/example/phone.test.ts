@@ -121,6 +121,22 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
     await ui.close()
   })
 
+  test("a sheet that JS closes while the keyboard is up goes away with it", async () => {
+    const ui: Driver & Partial<NativeDriver> = app ? await appDriver(app, { DEMO: "phone", ANIMATE: "1" }) : await start()
+    await until(ui, "the list", (t) => !!findNode(t, "place-0"))
+    for (let i = 0; i < 5; i++) {
+      await ui.press("about")
+      await until(ui, "the sheet", (t) => !!findNode(t, "note"))
+      await ui.type("note", `note ${i}`)
+      if (app) await new Promise((r) => setTimeout(r, 600)) // the keyboard comes up
+      await ui.press("note-done")
+      await until(ui, "closed", (t) => !findNode(t, "note"))
+      if (app) await new Promise((r) => setTimeout(r, 600))
+    }
+    await clean(ui)
+    await ui.close()
+  })
+
   test("rows are picked up by the handle and land where they are let go", async () => {
     const ui = await start()
     await ui.press("plan")

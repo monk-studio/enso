@@ -1,6 +1,6 @@
 // Everything iOS adds, in one small app: tabs, pages, a mini player, sheets, a question, and lists that pull, swipe and reorder.
 
-import { each, row, signal, spacer, text, toggle, when } from "@monk-studio/enso"
+import { button, each, input, row, signal, spacer, text, toggle, when } from "@monk-studio/enso"
 import { accessory, alert, bar, iconButton, image, line, page, pane, panel, screen, slider, stack, tab, tabs, rowsOf, virtual } from "@monk-studio/enso/phone"
 
 interface Place { readonly key: number; readonly name: string }
@@ -10,7 +10,7 @@ export const phoneDemo = (count = 10_000) => {
   const plan = signal<ReadonlyArray<Place>>(Array.from({ length: 12 }, (_, key) => ({ key, name: `Stop ${key + 1}` })))
   const on = signal("places"), open = signal<ReadonlyArray<number>>([]), playing = signal<string | undefined>(undefined)
   const sheet = signal<"player" | "about" | "settings" | undefined>(undefined), asking = signal<number | undefined>(undefined)
-  const part = signal("sound"), loading = signal(false), at = signal(30), starred = signal(false), loud = signal(false), wide = signal(false)
+  const part = signal("sound"), loading = signal(false), at = signal(30), starred = signal(false), loud = signal(false), wide = signal(false), note = signal("")
   const saved = signal(plan())
   const nameOf = (key: number) => places().find((p) => p.key === key)?.name ?? ""
   const drop = (key: number) => { places.set(places().filter((p) => p.key !== key)); open.set(open().filter((k) => k !== key)) }
@@ -86,6 +86,7 @@ export const phoneDemo = (count = 10_000) => {
           text({}, "Every list, bar and sheet here is the system's own."),
           row({ gap: 12 }, text({ grow: 1 }, "Starred"), toggle({ id: "starred", label: "Starred", value: starred, onChange: (v) => starred.set(v) })),
           row({ gap: 12 }, text({ grow: 1 }, "Loud"), toggle({ id: "loud", label: "Loud", enabled: starred, value: loud, onChange: (v) => loud.set(v) })),
+          row({ gap: 12 }, input({ id: "note", grow: 1, placeholder: "A note", value: note, onInput: (v) => note.set(v) }), button({ id: "note-done", onPress: () => sheet.set(undefined) }, "Done")),
           text({ id: "room", color: "secondary" }, () => (wide() ? "There is room for a sidebar" : "One thing at a time"))))),
     when(() => asking() !== undefined, () => {
       const key = asking()!
