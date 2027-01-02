@@ -133,6 +133,9 @@ describe.skipIf(process.env.APP && !phone)("an iPhone or iPad", () => {
       await until(ui, "closed", (t) => !findNode(t, "note"))
       if (app) await new Promise((r) => setTimeout(r, 600))
     }
+    const tree = await ui.tree()
+    expect(tree.children.some((n) => n.type === "sheet")).toBe(false)
+    expect(findNode(tree, "place-0")).toBeDefined()
     await clean(ui)
     await ui.close()
   })
