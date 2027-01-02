@@ -31,6 +31,7 @@ There is a complete example in `example/`: `app.ts` is a task list shared by all
 | `…/tv` | `…/kit`, and what only tvOS has: the focus, the buttons of the remote, covers, pages, alerts. Early: see below |
 | `…/system` | Interfaces to the system: network, storage, UserDefaults, iCloud's key-value store, files in the app, keychain, database, files, links, sharing, notifications |
 | `…/native`, `…/dom` | The native and web implementations; import them only in entry files |
+| `…/fetch-http` | The network on top of `fetch`, for the web |
 | `…/faults` | What a report of an unexpected error looks like |
 | `…/testing`, `…/testing-native`, `…/testing-system` | An app running in memory, a test driver for the real app, and fake system capabilities |
 | `native/*.swift` | The native side: startup, bridge, layout, controls. Compiled together with the app's own Swift |
@@ -54,6 +55,8 @@ pnpm create @monk-studio/enso-app my-app
 
 That sets up everything ([`create-enso-app`](../create-enso-app)). TypeScript and Swift come in one package, so they always fit together: `pnpm update --latest @monk-studio/enso` brings both, and [the changelog](CHANGELOG.md) says what an app has to change.
 
+The app's Xcode project lists the folder `node_modules/@monk-studio/enso/native` beside the app's own `native`, and compiles both into one module. So there is no CocoaPods, no Swift package and nothing generated, and the app's Swift uses Enso's without an `import`. A build phase runs `xcode/bundle.sh`, which puts the TypeScript into the app as `app.js`.
+
 pnpm takes a new version of anything only once it is a day old, and `pnpm update` says nothing about one it holds back. An app that wants Enso's at once says so in its `pnpm-workspace.yaml`:
 
 ```yaml
@@ -69,7 +72,7 @@ EnsoApp(size: CGSize(width: 480, height: 560)).run()
 
 `edgeToEdge: true` takes the content up to the top of a Mac window, behind its buttons, for one with a `sidebar`; `example/window.ts` is one.
 
-`controls:` and `extend:` add the app's own controls and functions. The functions always run on the main thread. JS starts before there is a window, and what it asks of them until then is done once there is one; one that has to answer earlier is exposed with `expose.atOnce`, and works on any thread. An app that needs another window, such as one with the system's own sidebar in it, starts a `Bridge` itself, as Finer Mac does.
+`controls:` and `extend:` add the app's own controls and functions. The functions always run on the main thread. JS starts before there is a window, and what it asks of them until then is done once there is one; one that has to answer earlier is exposed with `expose.atOnce`, and works on any thread. An app that needs another window, such as one with the system's own sidebar in it, starts a `Bridge` itself.
 
 Purchases and asking for a rating are not in Enso, so an app that wants them adds them with `extend:`. Whatever an app links to is loaded at every launch, and StoreKit is large: in the simulator it takes 1.4 seconds.
 
@@ -79,14 +82,7 @@ An Enso version can replace an app that was written in SwiftUI: keep the bundle 
 
 To work on Enso and an app at once, give the app this folder instead of a version: `"@monk-studio/enso": "file:../enso/packages/enso"`. It then uses the sources as they are, without a build. With pnpm, the files in its `node_modules/@monk-studio/enso` are hard links: what an editor saves in place here is there at once. After a new file, or a tool that replaces files, run `pnpm update @monk-studio/enso`; `pnpm install`, even with `--force`, does not notice.
 
-Finer Mac has an Xcode project like that, but is older and still uses npm:
-
-```json
-"dependencies": { "@monk-studio/enso": "file:~/@monk-studio/enso/packages/enso", "effect": "^4.2.2" }
-```
-
-- The project's `.npmrc` needs `install-links=true`, which copies the package in just as if it had been published. By default npm makes a symlink, and that leaves two copies of `effect`.
-- After a change here, neither `npm install` nor `npm update` notices. Delete `node_modules/@monk-studio/enso` and install again. In Finer Mac that is `npm run enso`, and its tests fail if you forget.
+With npm instead of pnpm, the app's `.npmrc` needs `install-links=true`: by default npm makes a symlink, and that leaves two copies of `effect`. After a change here, neither `npm install` nor `npm update` notices, so delete `node_modules/@monk-studio/enso` and install again.
 
 ## When something goes wrong
 
@@ -112,7 +108,7 @@ An app that starts a `Bridge` itself calls `Faults.start(server:)` first thing.
 
 On the web, `launch` takes the address as its third argument.
 
-Reports leave out addresses, file paths' user names and long identifiers (`scrub`). The same fault is reported the 1st, 10th, 100th time and so on. To read the stack of a crash, use the binary it came from: `atos -o Finer.app/Contents/MacOS/Finer -offset 0x…`; for JS, build with a source map and keep it.
+Reports leave out addresses, file paths' user names and long identifiers (`scrub`). The same fault is reported the 1st, 10th, 100th time and so on. To read the stack of a crash, use the binary it came from: `atos -o MyApp.app/Contents/MacOS/MyApp -offset 0x…`; for JS, build with a source map and keep it.
 
 Not covered yet: an app that hangs without crashing, and a rejected promise nobody handles in a native app (JavaScriptCore has no public way to hear of it; Effects are not affected).
 
